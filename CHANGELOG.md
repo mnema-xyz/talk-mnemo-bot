@@ -8,6 +8,13 @@ written by release-please from the commit titles. Container images:
 Mnemo is licensed under the MIT License from the release after 0.1.3. Earlier
 releases (up to and including 0.1.3) stay AGPL-3.0-only.
 
+## [0.1.16](https://github.com/mnema-xyz/talk-mnemo-bot/compare/v0.1.15...v0.1.16) (2026-12-02)
+
+
+### Bug Fixes
+
+* **deps:** bump cross-spawn to resolve npm audit advisory ([#48](https://github.com/mnema-xyz/talk-mnemo-bot/issues/48)) ([8364e3f](https://github.com/mnema-xyz/talk-mnemo-bot/commit/8364e3f33e7d3afeeaa806bd91456e302cb30173))
+
 ## [0.1.15](https://github.com/mnema-xyz/talk-mnemo-bot/compare/v0.1.14...v0.1.15) (2026-11-22)
 
 
