@@ -26,9 +26,9 @@
     "add-link": "node scripts/add-link.ts"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "1.10.0",
+    "@anthropic-ai/sdk": "1.14.0",
     "@mnema-xyz/bot-sdk": "3.5.0",
-    "openai": "7.59.0",
+    "openai": "7.64.0",
     "sharp": "0.35.5",
     "zod": "4.6.7"
   },
@@ -37,7 +37,7 @@
     "@types/node": "24.19.2",
     "eslint": "10.15.0",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.73.0"
+    "typescript-eslint": "8.74.0"
   },
   "overrides": {
     "minimatch": "11.0.8"
