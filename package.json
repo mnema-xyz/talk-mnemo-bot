@@ -26,16 +26,16 @@
     "add-link": "node scripts/add-link.ts"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "1.14.0",
+    "@anthropic-ai/sdk": "1.16.0",
     "@mnema-xyz/bot-sdk": "3.5.0",
-    "openai": "7.64.0",
-    "sharp": "0.35.5",
+    "openai": "7.69.0",
+    "sharp": "0.35.6",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "@types/node": "24.19.2",
-    "eslint": "10.15.0",
+    "@types/node": "24.19.4",
+    "eslint": "10.16.0",
     "typescript": "6.0.3",
     "typescript-eslint": "8.74.0"
   }
