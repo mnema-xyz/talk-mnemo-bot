@@ -89,46 +89,46 @@ releases (up to and including 0.1.3) stay AGPL-3.0-only.
 
 * the repository is now mnema-xyz/talk-mnemo-bot ([#20](https://github.com/mnema-xyz/talk-mnemo-bot/issues/20)) ([d25aa84](https://github.com/mnema-xyz/talk-mnemo-bot/commit/d25aa84ef3422fbe1a31433a33bd6cefd1c1aeb6))
 
-## [0.1.6](https://github.com/mnema-xyz/mnema-talk-mnemo-bot/compare/v0.1.5...v0.1.6) (2026-11-13)
+## [0.1.6](https://github.com/mnema-xyz/talk-mnemo-bot/compare/v0.1.5...v0.1.6) (2026-11-13)
 
 
 ### Bug Fixes
 
-* take the SDK 3.1.3 (MIT), and say which name an admin's regeneration sends ([#18](https://github.com/mnema-xyz/mnema-talk-mnemo-bot/issues/18)) ([96100ef](https://github.com/mnema-xyz/mnema-talk-mnemo-bot/commit/96100ef91e67a84f812ca2522b5fbe3d1ca793aa))
+* take the SDK 3.1.3 (MIT), and say which name an admin's regeneration sends ([#18](https://github.com/mnema-xyz/talk-mnemo-bot/issues/18)) ([96100ef](https://github.com/mnema-xyz/talk-mnemo-bot/commit/96100ef91e67a84f812ca2522b5fbe3d1ca793aa))
 
-## [0.1.5](https://github.com/mnema-xyz/mnema-talk-mnemo-bot/compare/v0.1.4...v0.1.5) (2026-11-13)
+## [0.1.5](https://github.com/mnema-xyz/talk-mnemo-bot/compare/v0.1.4...v0.1.5) (2026-11-13)
 
 
 ### Features
 
-* Mnemo's answer details are for admins only, and Regenerate is limited ([#16](https://github.com/mnema-xyz/mnema-talk-mnemo-bot/issues/16)) ([6e664f4](https://github.com/mnema-xyz/mnema-talk-mnemo-bot/commit/6e664f468eaa4f2f964918c13a3a41d13d93ce90))
+* Mnemo's answer details are for admins only, and Regenerate is limited ([#16](https://github.com/mnema-xyz/talk-mnemo-bot/issues/16)) ([6e664f4](https://github.com/mnema-xyz/talk-mnemo-bot/commit/6e664f468eaa4f2f964918c13a3a41d13d93ce90))
 
-## [0.1.4](https://github.com/mnema-xyz/mnema-talk-mnemo-bot/compare/v0.1.3...v0.1.4) (2026-11-13)
-
-
-### Bug Fixes
-
-* relicense Mnemo under MIT ([#9](https://github.com/mnema-xyz/mnema-talk-mnemo-bot/issues/9)) ([0971d63](https://github.com/mnema-xyz/mnema-talk-mnemo-bot/commit/0971d637eb31032f87ff180425a6af14552db40e))
-* the release verifies the image signature right after signing it ([#14](https://github.com/mnema-xyz/mnema-talk-mnemo-bot/issues/14)) ([6d0d680](https://github.com/mnema-xyz/mnema-talk-mnemo-bot/commit/6d0d6802a6257accab6e349aaf47bee7061c09c2))
-
-## [0.1.3](https://github.com/mnema-xyz/mnema-talk-mnemo-bot/compare/v0.1.2...v0.1.3) (2026-11-13)
+## [0.1.4](https://github.com/mnema-xyz/talk-mnemo-bot/compare/v0.1.3...v0.1.4) (2026-11-13)
 
 
 ### Bug Fixes
 
-* sign the published image with cosign (keyless) and document how to verify it ([#10](https://github.com/mnema-xyz/mnema-talk-mnemo-bot/issues/10)) ([53b7b21](https://github.com/mnema-xyz/mnema-talk-mnemo-bot/commit/53b7b21c05f9f9ae8441b5dc900360d15dc2ac95))
+* relicense Mnemo under MIT ([#9](https://github.com/mnema-xyz/talk-mnemo-bot/issues/9)) ([0971d63](https://github.com/mnema-xyz/talk-mnemo-bot/commit/0971d637eb31032f87ff180425a6af14552db40e))
+* the release verifies the image signature right after signing it ([#14](https://github.com/mnema-xyz/talk-mnemo-bot/issues/14)) ([6d0d680](https://github.com/mnema-xyz/talk-mnemo-bot/commit/6d0d6802a6257accab6e349aaf47bee7061c09c2))
 
-## [0.1.2](https://github.com/mnema-xyz/mnema-talk-mnemo-bot/compare/v0.1.1...v0.1.2) (2026-11-13)
+## [0.1.3](https://github.com/mnema-xyz/talk-mnemo-bot/compare/v0.1.2...v0.1.3) (2026-11-13)
+
+
+### Bug Fixes
+
+* sign the published image with cosign (keyless) and document how to verify it ([#10](https://github.com/mnema-xyz/talk-mnemo-bot/issues/10)) ([53b7b21](https://github.com/mnema-xyz/talk-mnemo-bot/commit/53b7b21c05f9f9ae8441b5dc900360d15dc2ac95))
+
+## [0.1.2](https://github.com/mnema-xyz/talk-mnemo-bot/compare/v0.1.1...v0.1.2) (2026-11-13)
 
 
 ### Features
 
-* publish the Mnemo image to GHCR, with release automation and a Dockerfile check ([#7](https://github.com/mnema-xyz/mnema-talk-mnemo-bot/issues/7)) ([8546187](https://github.com/mnema-xyz/mnema-talk-mnemo-bot/commit/8546187fae63e78ccfa57d8e9aef51b6972f60a8))
+* publish the Mnemo image to GHCR, with release automation and a Dockerfile check ([#7](https://github.com/mnema-xyz/talk-mnemo-bot/issues/7)) ([8546187](https://github.com/mnema-xyz/talk-mnemo-bot/commit/8546187fae63e78ccfa57d8e9aef51b6972f60a8))
 
 
 ### Documentation
 
-* explain prompt caching, its settings and how to check it ([#6](https://github.com/mnema-xyz/mnema-talk-mnemo-bot/issues/6)) ([b494002](https://github.com/mnema-xyz/mnema-talk-mnemo-bot/commit/b49400236fd3fa756a4d503133d001a401d27f27))
+* explain prompt caching, its settings and how to check it ([#6](https://github.com/mnema-xyz/talk-mnemo-bot/issues/6)) ([b494002](https://github.com/mnema-xyz/talk-mnemo-bot/commit/b49400236fd3fa756a4d503133d001a401d27f27))
 
 ## [0.1.1] - 2026-11-13
 
@@ -186,5 +186,5 @@ that release.
 - No answer notifies anyone (`allowed_mentions` with an empty `parse` list).
 - An integration test against a real Mnema Talk, and a release check for tags.
 
-[0.1.1]: https://github.com/mnema-xyz/mnema-talk-mnemo-bot/releases/tag/v0.1.1
-[0.1.0]: https://github.com/mnema-xyz/mnema-talk-mnemo-bot/releases/tag/v0.1.0
+[0.1.1]: https://github.com/mnema-xyz/talk-mnemo-bot/releases/tag/v0.1.1
+[0.1.0]: https://github.com/mnema-xyz/talk-mnemo-bot/releases/tag/v0.1.0
