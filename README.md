@@ -4,7 +4,7 @@
 
 **Mnemo is an AI helper bot for [Mnema Talk](https://github.com/mnema-xyz/talk).**
 It is self-hosted: you run Mnemo yourself and connect it to the AI provider of
-your choice with your own API key. Mnema Talk has no AI features of its own;
+your choice with your own API key. Mnema Talk has no AI features apart from noise suppression in calls;
 Mnemo is a separate program that uses the bot API, and it is also a blueprint
 to copy when you write a bot of your own.
 
