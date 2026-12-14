@@ -5,13 +5,13 @@
 #   docker run --env-file .env mnemo
 
 # node:24-alpine, pinned by digest; Dependabot proposes updates.
-FROM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS deps
+FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 # Production dependencies only; no install scripts run.
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund && npm cache clean --force
 
-FROM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5
+FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4
 ENV NODE_ENV=production \
     MNEMO_DATA_DIR=/data
 WORKDIR /app
