@@ -8,6 +8,14 @@ written by release-please from the commit titles. Container images:
 Mnemo is licensed under the MIT License from the release after 0.1.3. Earlier
 releases (up to and including 0.1.3) stay AGPL-3.0-only.
 
+## [0.1.17](https://github.com/mnema-xyz/talk-mnemo-bot/compare/v0.1.16...v0.1.17) (2026-12-14)
+
+
+### Documentation
+
+* Mnema Talk has no AI features apart from noise suppression in calls ([#54](https://github.com/mnema-xyz/talk-mnemo-bot/issues/54)) ([991308f](https://github.com/mnema-xyz/talk-mnemo-bot/commit/991308f2a56d50292c02f8575beaeaae29599f15))
+* point changelog links at mnema-xyz/talk-mnemo-bot, the repository's current name ([#53](https://github.com/mnema-xyz/talk-mnemo-bot/issues/53)) ([ce05907](https://github.com/mnema-xyz/talk-mnemo-bot/commit/ce05907c05353f0bf56021e2840b23dad810bed8))
+
 ## [0.1.16](https://github.com/mnema-xyz/talk-mnemo-bot/compare/v0.1.15...v0.1.16) (2026-12-02)
 
 
