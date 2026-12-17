@@ -8,6 +8,13 @@ written by release-please from the commit titles. Container images:
 Mnemo is licensed under the MIT License from the release after 0.1.3. Earlier
 releases (up to and including 0.1.3) stay AGPL-3.0-only.
 
+## [0.1.19](https://github.com/mnema-xyz/talk-mnemo-bot/compare/v0.1.18...v0.1.19) (2026-12-17)
+
+
+### Bug Fixes
+
+* **config:** allow http:// to private-network Talk servers without the opt-in ([#62](https://github.com/mnema-xyz/talk-mnemo-bot/issues/62)) ([facbf8e](https://github.com/mnema-xyz/talk-mnemo-bot/commit/facbf8eff90c01656860426bd982ca909f9b20fd))
+
 ## [0.1.18](https://github.com/mnema-xyz/talk-mnemo-bot/compare/v0.1.17...v0.1.18) (2026-12-17)
 
 
