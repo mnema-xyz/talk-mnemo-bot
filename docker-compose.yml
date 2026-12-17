@@ -13,7 +13,7 @@
 #
 # To reach Mnema Talk over its Docker network instead of the public address,
 # uncomment the two "networks" blocks and set MNEMA_URL=http://mnema-talk:8080
-# and MNEMO_ALLOW_INSECURE_HTTP=true (plain http needs that opt-in)
+# (plain http is accepted without opt-in for private hosts like this one)
 # (the container name in Mnema Talk's docker-compose.yml). The gateway address
 # the server announces still comes from its PUBLIC_URL.
 services:

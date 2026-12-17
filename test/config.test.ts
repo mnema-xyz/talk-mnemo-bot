@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
-import { ConfigError, loadConfig } from '../src/config.ts'
+import { ConfigError, insecureHttpWarnings, loadConfig } from '../src/config.ts'
 
 const minimal = { MNEMA_URL: 'https://talk.example.org/', MNEMA_TOKEN: 'mnb_test', MNEMO_API_KEY: 'sk-test' }
 
@@ -18,15 +18,62 @@ function problems(env: Record<string, string>): string[] {
 }
 
 describe('plain http (L23)', () => {
-  it('refuses http:// for the server unless it is this machine or opted in', () => {
-    const http = { ...minimal, MNEMA_URL: 'http://talk.example.org:8080' }
-    assert.ok(problems(http).some((x) => x.startsWith('MNEMA_URL: http://')))
-    assert.deepEqual(problems({ ...http, MNEMO_ALLOW_INSECURE_HTTP: 'true' }), [])
-    assert.deepEqual(problems({ ...minimal, MNEMA_URL: 'http://localhost:8080' }), [])
-    assert.deepEqual(problems({ ...minimal, MNEMA_URL: 'http://127.0.0.1:8080' }), [])
+  const accepted = [
+    'http://localhost:8080',
+    'http://127.0.0.1:8080',
+    'http://[::1]:8080',
+    'http://10.1.2.3:8080',
+    'http://172.16.0.5',
+    'http://172.31.255.255',
+    'http://192.168.1.20:8080',
+    'http://100.64.0.1',
+    'http://100.127.255.254',
+    'http://169.254.10.10',
+    'http://[fd12:3456::1]:8080',
+    'http://[fc00::1]',
+    'http://[fe80::1]',
+    'http://mnema-talk:8080',
+    'http://talk',
+    'http://talk.local',
+    'http://talk.internal:8080',
+    'http://nas.lan',
+    'http://talk.home.arpa',
+  ]
+  const refused = [
+    'http://talk.example.org:8080',
+    'http://example.org',
+    'http://8.8.8.8',
+    'http://172.15.0.1',
+    'http://172.32.0.1',
+    'http://100.63.0.1',
+    'http://100.128.0.1',
+    'http://192.169.1.1',
+    'http://[2001:db8::1]',
+    'http://[2606:4700::1111]',
+    'http://notlocal.example.org',
+    'http://evil.local.example.org',
+  ]
+  for (const url of accepted) {
+    it(`accepts ${url} without the opt-in`, () => {
+      assert.deepEqual(problems({ ...minimal, MNEMA_URL: url }), [])
+    })
+  }
+  for (const url of refused) {
+    it(`refuses ${url} unless opted in`, () => {
+      const env = { ...minimal, MNEMA_URL: url }
+      assert.ok(problems(env).some((x) => x.startsWith('MNEMA_URL: http://')))
+      assert.deepEqual(problems({ ...env, MNEMO_ALLOW_INSECURE_HTTP: 'true' }), [])
+    })
+  }
+  it('warns once per setting for http:// to a private host, never for https or an opt-in', () => {
+    const c = loadConfig({ ...minimal, MNEMA_URL: 'http://mnema-talk:8080' })
+    assert.equal(insecureHttpWarnings(c).length, 1)
+    assert.match(insecureHttpWarnings(c)[0] as string, /^MNEMA_URL uses plain http:\/\//)
+    assert.deepEqual(insecureHttpWarnings(loadConfig(minimal)), [])
+    assert.deepEqual(insecureHttpWarnings(loadConfig({ ...minimal, MNEMA_URL: 'http://mnema-talk:8080', MNEMO_ALLOW_INSECURE_HTTP: 'true' })), [])
   })
   it('refuses http:// for the provider only when an API key would travel with it', () => {
-    const env = { ...minimal, MNEMO_PROVIDER: 'openai-compatible', MNEMO_MODEL: 'm', MNEMO_BASE_URL: 'http://192.168.1.10:11434/v1' }
+    const env = { ...minimal, MNEMO_PROVIDER: 'openai-compatible', MNEMO_MODEL: 'm', MNEMO_BASE_URL: 'http://llm.example.org:11434/v1' }
     assert.ok(problems(env).some((x) => x.startsWith('MNEMO_BASE_URL: http://')))
     assert.deepEqual(problems({ ...env, MNEMO_API_KEY: '' }), [])
   })

@@ -5,7 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { Client, Intents } from '@mnema-xyz/bot-sdk'
 import pkg from '../package.json' with { type: 'json' }
 import { MnemoBot } from './bot/bot.ts'
-import { ConfigError, loadConfig } from './config.ts'
+import { ConfigError, insecureHttpWarnings, loadConfig } from './config.ts'
 import { Engine } from './engine/engine.ts'
 import { Budget, RateLimiter } from './engine/limits.ts'
 import { DEFAULT_PERSONA } from './engine/prompt.ts'
@@ -28,6 +28,7 @@ try {
 }
 
 const log = createLogger(config.logLevel)
+for (const warning of insecureHttpWarnings(config)) log.warn(warning)
 const provider = createProvider(config, log)
 const tools = selectTools({
   enabled: config.tools,
