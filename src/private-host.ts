@@ -39,7 +39,22 @@ export function isPrivateHost(hostname: string): boolean {
   return PRIVATE_SUFFIXES.some((suffix) => host.endsWith(suffix))
 }
 
+/** True for an http: URL; the scheme is compared after URL parsing, so HTTP:// and Http:// count too. */
+export function isHttpUrl(url: string | undefined): boolean {
+  if (!url) return false
+  try {
+    return new URL(url).protocol === 'http:'
+  } catch {
+    return false
+  }
+}
+
 /** Whether `url` is plain http:// to a private host (as opposed to https or a public host). */
 export function isPrivateHttp(url: string | undefined): boolean {
-  return !!url?.startsWith('http://') && isPrivateHost(new URL(url).hostname)
+  return isHttpUrl(url) && isPrivateHost(new URL(url as string).hostname)
+}
+
+/** Whether the SDK Client may talk plain http:// to `url`: only to a private host, or anywhere with the explicit opt-in. */
+export function clientAllowInsecure(url: string, allowInsecureHttp: boolean): boolean {
+  return isHttpUrl(url) && (isPrivateHttp(url) || allowInsecureHttp)
 }

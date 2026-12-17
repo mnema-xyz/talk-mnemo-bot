@@ -4,7 +4,7 @@
 // environment or from files (`*_FILE`), never from the config file.
 import { readFileSync } from 'node:fs'
 import { z } from 'zod'
-import { isPrivateHost, isPrivateHttp } from './private-host.ts'
+import { isHttpUrl, isPrivateHost, isPrivateHttp } from './private-host.ts'
 import { TOOL_NAMES } from './tools/index.ts'
 
 const bool = z.union([z.boolean(), z.enum(['true', 'false', '1', '0', 'yes', 'no', 'on', 'off'])]).transform((v) =>
@@ -245,7 +245,7 @@ function schemaProblems(error: z.ZodError, merged: Record<string, unknown>): str
 /** Plain http:// sends the token or key unencrypted: it needs this opt-in unless the host is clearly private (see private-host.ts). */
 function insecureHttpProblems(s: Settings, apiKey: string | undefined): string[] {
   if (s.allowInsecureHttp) return []
-  const isInsecure = (u: string | undefined): boolean => !!u?.startsWith('http://') && !isPrivateHost(new URL(u).hostname)
+  const isInsecure = (u: string | undefined): boolean => isHttpUrl(u) && !isPrivateHost(new URL(u as string).hostname)
   const hint = 'use https://, or set MNEMO_ALLOW_INSECURE_HTTP=true if you trust this network (http:// is accepted without it only for private hosts: loopback, private IPs, single-label names such as a Docker service, and .local/.internal/.lan/.home.arpa)'
   const problems: string[] = []
   if (isInsecure(s.mnemaUrl)) problems.push(`MNEMA_URL: http:// to a public host sends the bot token unencrypted; ${hint}`)
