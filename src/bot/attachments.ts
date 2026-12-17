@@ -10,7 +10,7 @@ import {
 import sharp from 'sharp'
 import { customId } from './delivery.ts'
 
-export { cutText, extractPdfText, MAX_TEXT_CHARS, TRUNCATED } from './file-text.ts'
+export { cutText, extractPdfText, extractPdfTextBounded, MAX_TEXT_CHARS, TRUNCATED } from './file-text.ts'
 
 export type AttachmentType = 'image' | 'pdf' | 'text' | 'unsupported'
 
