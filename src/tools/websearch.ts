@@ -6,6 +6,7 @@ import { defineTool, getJson, ToolError, type Tool } from './types.ts'
 export type SearchBackend = 'brave' | 'tavily'
 
 const MAX_SNIPPET = 400
+const MAX_TITLE = 150
 
 const Brave = z.object({
   web: z
@@ -17,15 +18,41 @@ const Tavily = z.object({
   results: z.array(z.object({ title: z.string(), url: z.string(), content: z.string().optional() })),
 })
 
-const clip = (s: string | undefined): string => {
+/** Text from a search service, made safe to hand to the model: no tags (closed
+ * or cut off), no entities that could turn back into tags, one line. */
+const clip = (s: string | undefined, max = MAX_SNIPPET): string => {
   let text = s ?? ''
   let prev: string
   do {
     prev = text
-    text = text.replace(/<[^>]+>/g, '')
+    text = text.replace(/<[^>]*>/g, '')
   } while (text !== prev)
-  return text.slice(0, MAX_SNIPPET)
+  return text
+    .replace(/<[^>]*$/, '') // an unclosed tag at the end
+    .replace(/&(amp|quot|apos|nbsp|#39);/gi, (_m, e: string) => ({ amp: '&', quot: '"', apos: "'", nbsp: ' ', '#39': "'" })[e.toLowerCase()] ?? ' ')
+    .replace(/&#?\w+;/g, ' ') // other entities, &lt; and &gt; included
+    .replace(/[<>]/g, '')
+    .replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max)
 }
+
+/** A result link: only http(s), as the service wrote it, without control characters. */
+const safeUrl = (u: string): string => {
+  try {
+    const parsed = new URL(u.trim())
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href.slice(0, 500) : ''
+  } catch {
+    return ''
+  }
+}
+
+const toResult = (r: { title: string; url: string }, snippet: string | undefined) => ({
+  title: clip(r.title, MAX_TITLE),
+  url: safeUrl(r.url),
+  snippet: clip(snippet),
+})
 
 export function webSearch(backend: SearchBackend, apiKey: string): Tool {
   return defineTool({
@@ -44,7 +71,7 @@ export function webSearch(backend: SearchBackend, apiKey: string): Tool {
           await getJson(ctx, url, { headers: { Accept: 'application/json', 'X-Subscription-Token': apiKey } }),
         )
         if (!body.success) throw new ToolError('Brave Search sent an answer in an unexpected shape')
-        const results = (body.data.web?.results ?? []).map((r) => ({ title: r.title, url: r.url, snippet: clip(r.description) }))
+        const results = (body.data.web?.results ?? []).map((r) => toResult(r, r.description))
         return JSON.stringify({ query, results, source: 'Brave Search' })
       }
       const body = Tavily.safeParse(
@@ -55,7 +82,7 @@ export function webSearch(backend: SearchBackend, apiKey: string): Tool {
         }),
       )
       if (!body.success) throw new ToolError('Tavily sent an answer in an unexpected shape')
-      const results = body.data.results.map((r) => ({ title: r.title, url: r.url, snippet: clip(r.content) }))
+      const results = body.data.results.map((r) => toResult(r, r.content))
       return JSON.stringify({ query, results, source: 'Tavily' })
     },
   })

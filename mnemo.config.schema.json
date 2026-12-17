@@ -28,6 +28,26 @@
       "type": "string",
       "format": "uri"
     },
+    "allowInsecureHttp": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "string",
+          "enum": [
+            "0",
+            "1",
+            "true",
+            "false",
+            "yes",
+            "no",
+            "on",
+            "off"
+          ]
+        }
+      ]
+    },
     "anthropicEffort": {
       "default": "low",
       "type": "string",

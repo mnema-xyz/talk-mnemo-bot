@@ -17,6 +17,21 @@ function problems(env: Record<string, string>): string[] {
   return []
 }
 
+describe('plain http (L23)', () => {
+  it('refuses http:// for the server unless it is this machine or opted in', () => {
+    const http = { ...minimal, MNEMA_URL: 'http://talk.example.org:8080' }
+    assert.ok(problems(http).some((x) => x.startsWith('MNEMA_URL: http://')))
+    assert.deepEqual(problems({ ...http, MNEMO_ALLOW_INSECURE_HTTP: 'true' }), [])
+    assert.deepEqual(problems({ ...minimal, MNEMA_URL: 'http://localhost:8080' }), [])
+    assert.deepEqual(problems({ ...minimal, MNEMA_URL: 'http://127.0.0.1:8080' }), [])
+  })
+  it('refuses http:// for the provider only when an API key would travel with it', () => {
+    const env = { ...minimal, MNEMO_PROVIDER: 'openai-compatible', MNEMO_MODEL: 'm', MNEMO_BASE_URL: 'http://192.168.1.10:11434/v1' }
+    assert.ok(problems(env).some((x) => x.startsWith('MNEMO_BASE_URL: http://')))
+    assert.deepEqual(problems({ ...env, MNEMO_API_KEY: '' }), [])
+  })
+})
+
 describe('config', () => {
   it('applies defaults: Anthropic, a cheap model, all key-free tools', () => {
     const c = loadConfig(minimal)

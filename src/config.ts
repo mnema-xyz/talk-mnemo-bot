@@ -24,6 +24,7 @@ export const SettingsSchema = z.object({
   provider: z.enum(['anthropic', 'openai', 'openai-compatible', 'fake']).default('anthropic'),
   model: z.string().min(1).optional(),
   baseUrl: httpUrl.optional(),
+  allowInsecureHttp: bool.default(false),
   anthropicEffort: z.enum(['low', 'medium', 'high']).default('low'),
   maxOutputTokens: int(256, 64000).default(4096),
   providerTimeoutMs: int(1000, 600000).default(60000),
@@ -69,6 +70,7 @@ export const ENV: Record<keyof z.input<typeof SettingsSchema>, string> = {
   provider: 'MNEMO_PROVIDER',
   model: 'MNEMO_MODEL',
   baseUrl: 'MNEMO_BASE_URL',
+  allowInsecureHttp: 'MNEMO_ALLOW_INSECURE_HTTP',
   anthropicEffort: 'MNEMO_ANTHROPIC_EFFORT',
   maxOutputTokens: 'MNEMO_MAX_OUTPUT_TOKENS',
   providerTimeoutMs: 'MNEMO_PROVIDER_TIMEOUT_MS',
@@ -239,9 +241,27 @@ function schemaProblems(error: z.ZodError, merged: Record<string, unknown>): str
   })
 }
 
+/** Plain http:// sends the token or key unencrypted: it needs this opt-in unless the host is this machine. */
+function insecureHttpProblems(s: Settings, apiKey: string | undefined): string[] {
+  if (s.allowInsecureHttp) return []
+  const isInsecure = (u: string | undefined): boolean => {
+    if (!u?.startsWith('http://')) return false
+    const host = new URL(u).hostname
+    return !(host === 'localhost' || host.endsWith('.localhost') || host === '[::1]' || /^127(\.\d{1,3}){3}$/.test(host))
+  }
+  const problems: string[] = []
+  if (isInsecure(s.mnemaUrl)) {
+    problems.push('MNEMA_URL: http:// sends the bot token unencrypted; use https://, or set MNEMO_ALLOW_INSECURE_HTTP=true on a trusted private network')
+  }
+  if (apiKey && isInsecure(s.baseUrl)) {
+    problems.push('MNEMO_BASE_URL: http:// sends the API key unencrypted; use https://, or set MNEMO_ALLOW_INSECURE_HTTP=true on a trusted private network')
+  }
+  return problems
+}
+
 /** Settings that only make sense together. */
 function combinationProblems(s: Settings, model: string | undefined, apiKey: string | undefined, searchApiKey: string | undefined): string[] {
-  const problems: string[] = []
+  const problems: string[] = insecureHttpProblems(s, apiKey)
   if (!model) problems.push(`MNEMO_MODEL is required for the ${s.provider} provider`)
   if ((s.provider === 'anthropic' || s.provider === 'openai') && !apiKey) {
     problems.push(`MNEMO_API_KEY (or MNEMO_API_KEY_FILE) is required for the ${s.provider} provider`)

@@ -1,5 +1,5 @@
 # Weekly dependency updates, one grouped PR per ecosystem. Security updates
-# come at once. npm updates wait 5 days after a release (cooldown).
+# come at once. npm updates wait 5 days, docker and actions 7 days, after a release (cooldown).
 version: 2
 updates:
   - package-ecosystem: npm
@@ -27,6 +27,8 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: "build(deps)"
     ignore:
@@ -39,6 +41,8 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: "ci(deps)"
     groups:
