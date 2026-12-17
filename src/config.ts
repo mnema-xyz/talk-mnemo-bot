@@ -4,6 +4,7 @@
 // environment or from files (`*_FILE`), never from the config file.
 import { readFileSync } from 'node:fs'
 import { z } from 'zod'
+import { isPrivateHost, isPrivateHttp } from './private-host.ts'
 import { TOOL_NAMES } from './tools/index.ts'
 
 const bool = z.union([z.boolean(), z.enum(['true', 'false', '1', '0', 'yes', 'no', 'on', 'off'])]).transform((v) =>
@@ -241,22 +242,24 @@ function schemaProblems(error: z.ZodError, merged: Record<string, unknown>): str
   })
 }
 
-/** Plain http:// sends the token or key unencrypted: it needs this opt-in unless the host is this machine. */
+/** Plain http:// sends the token or key unencrypted: it needs this opt-in unless the host is clearly private (see private-host.ts). */
 function insecureHttpProblems(s: Settings, apiKey: string | undefined): string[] {
   if (s.allowInsecureHttp) return []
-  const isInsecure = (u: string | undefined): boolean => {
-    if (!u?.startsWith('http://')) return false
-    const host = new URL(u).hostname
-    return !(host === 'localhost' || host.endsWith('.localhost') || host === '[::1]' || /^127(\.\d{1,3}){3}$/.test(host))
-  }
+  const isInsecure = (u: string | undefined): boolean => !!u?.startsWith('http://') && !isPrivateHost(new URL(u).hostname)
+  const hint = 'use https://, or set MNEMO_ALLOW_INSECURE_HTTP=true if you trust this network (http:// is accepted without it only for private hosts: loopback, private IPs, single-label names such as a Docker service, and .local/.internal/.lan/.home.arpa)'
   const problems: string[] = []
-  if (isInsecure(s.mnemaUrl)) {
-    problems.push('MNEMA_URL: http:// sends the bot token unencrypted; use https://, or set MNEMO_ALLOW_INSECURE_HTTP=true on a trusted private network')
-  }
-  if (apiKey && isInsecure(s.baseUrl)) {
-    problems.push('MNEMO_BASE_URL: http:// sends the API key unencrypted; use https://, or set MNEMO_ALLOW_INSECURE_HTTP=true on a trusted private network')
-  }
+  if (isInsecure(s.mnemaUrl)) problems.push(`MNEMA_URL: http:// to a public host sends the bot token unencrypted; ${hint}`)
+  if (apiKey && isInsecure(s.baseUrl)) problems.push(`MNEMO_BASE_URL: http:// to a public host sends the API key unencrypted; ${hint}`)
   return problems
+}
+
+/** Startup warnings for plain http:// that is accepted only because the host is private. */
+export function insecureHttpWarnings(c: Pick<Config, 'mnemaUrl' | 'baseUrl' | 'apiKey' | 'allowInsecureHttp'>): string[] {
+  if (c.allowInsecureHttp) return []
+  const warnings: string[] = []
+  if (isPrivateHttp(c.mnemaUrl)) warnings.push('MNEMA_URL uses plain http:// to a private-network host: the bot token travels unencrypted; fine on a trusted network, use https:// otherwise')
+  if (c.apiKey && isPrivateHttp(c.baseUrl)) warnings.push('MNEMO_BASE_URL uses plain http:// to a private-network host: the API key travels unencrypted; fine on a trusted network, use https:// otherwise')
+  return warnings
 }
 
 /** Settings that only make sense together. */
