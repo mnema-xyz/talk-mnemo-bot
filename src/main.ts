@@ -12,6 +12,7 @@ import { DEFAULT_PERSONA } from './engine/prompt.ts'
 import { startHealthServer } from './health.ts'
 import { afterClose, onConnectError } from './lifecycle.ts'
 import { createLogger } from './log.ts'
+import { clientAllowInsecure } from './private-host.ts'
 import { createProvider } from './providers/index.ts'
 import { selectTools } from './tools/index.ts'
 
@@ -59,7 +60,12 @@ const engine = new Engine({
   },
 })
 
-const client = new Client({ baseUrl: config.mnemaUrl, token: config.mnemaToken, intents: Intents.GuildMessages })
+const client = new Client({
+  baseUrl: config.mnemaUrl,
+  token: config.mnemaToken,
+  intents: Intents.GuildMessages,
+  allowInsecure: clientAllowInsecure(config.mnemaUrl, config.allowInsecureHttp),
+})
 const bot = new MnemoBot(
   client,
   engine,
