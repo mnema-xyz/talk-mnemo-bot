@@ -288,6 +288,7 @@ file refuses them. Mnemo never logs them.
 | `MNEMO_ANTHROPIC_EFFORT` | `low` | `low`, `medium` or `high`: how much the model thinks before answering (Anthropic only) |
 | `MNEMO_MAX_OUTPUT_TOKENS` | `4096` | Upper limit of one model reply |
 | `MNEMO_PROVIDER_TIMEOUT_MS` | `60000` | Limit for one provider call |
+| `MNEMO_ALLOW_INSECURE_HTTP` | `false` | Plain `http://` for `MNEMA_URL` (and `MNEMO_BASE_URL` when an API key is set) is refused unless the host is this machine; set `true` on a trusted private network such as a Docker network |
 | `MNEMO_VISION` | `true` | `true` or `false`: whether the model supports image input |
 
 ### Tools
