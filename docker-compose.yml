@@ -25,6 +25,14 @@ services:
       MNEMO_DATA_DIR: /data
     volumes:
       - mnemo-data:/data
+    # The image runs as uid 1000, which on most Linux hosts is the first real
+    # login (and often a CI runner): that user can read this container's
+    # environment and secret files through /proc. On a shared host run Mnemo
+    # under a dedicated uid that no host login uses, e.g. 10001:10001, and
+    # chown the data volume and any secret files to it first (README,
+    # "Running in production"). Leave it commented to keep uid 1000, so
+    # existing volumes keep working.
+    # user: "10001:10001"
     read_only: true
     tmpfs:
       - /tmp
