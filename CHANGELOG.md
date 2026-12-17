@@ -8,6 +8,13 @@ written by release-please from the commit titles. Container images:
 Mnemo is licensed under the MIT License from the release after 0.1.3. Earlier
 releases (up to and including 0.1.3) stay AGPL-3.0-only.
 
+## [0.1.18](https://github.com/mnema-xyz/talk-mnemo-bot/compare/v0.1.17...v0.1.18) (2026-12-17)
+
+
+### Bug Fixes
+
+* security audit remediation (L23, L25, L26, NL54) ([#59](https://github.com/mnema-xyz/talk-mnemo-bot/issues/59)) ([df1702d](https://github.com/mnema-xyz/talk-mnemo-bot/commit/df1702d9d9866d62d45c5dbaf0c6c3e9eae5682d))
+
 ## [0.1.17](https://github.com/mnema-xyz/talk-mnemo-bot/compare/v0.1.16...v0.1.17) (2026-12-14)
 
 
