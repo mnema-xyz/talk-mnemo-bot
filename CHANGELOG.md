@@ -8,6 +8,13 @@ written by release-please from the commit titles. Container images:
 Mnemo is licensed under the MIT License from the release after 0.1.3. Earlier
 releases (up to and including 0.1.3) stay AGPL-3.0-only.
 
+## [0.1.21](https://github.com/mnema-xyz/talk-mnemo-bot/compare/v0.1.20...v0.1.21) (2026-12-17)
+
+
+### Bug Fixes
+
+* **attachments:** bound PDF text extraction in time and stream count (R2-05) ([#66](https://github.com/mnema-xyz/talk-mnemo-bot/issues/66)) ([c601bd6](https://github.com/mnema-xyz/talk-mnemo-bot/commit/c601bd6524d7c854484e7c0e38e11be636df321d))
+
 ## [0.1.20](https://github.com/mnema-xyz/talk-mnemo-bot/compare/v0.1.19...v0.1.20) (2026-12-17)
 
 
