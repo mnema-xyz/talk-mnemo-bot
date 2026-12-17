@@ -1,6 +1,8 @@
 // Text from a file for the provider: the length cap, and the text of a PDF's
 // content streams. Every step here is linear in the file and bounded in
-// memory, whatever the file contains.
+// memory, whatever the file contains. Callers on the bot's event loop use
+// extractPdfTextBounded, which runs it in a worker thread under a deadline.
+import { Worker } from 'node:worker_threads'
 import { inflateSync } from 'node:zlib'
 
 /** Text from a file is cut to this many characters. */
@@ -13,6 +15,13 @@ const MAX_STREAM_BYTES = 4 * 1024 * 1024
 /** All streams of one PDF inflate to at most this many bytes together; a
  * skipped stream counts with the bytes it was inflated to. */
 const MAX_INFLATED_BYTES = 32 * 1024 * 1024
+/** At most this many streams of one PDF are looked at. */
+const MAX_STREAMS = 5000
+/** Every stream counts at least this many bytes against the total, so a file
+ * of many tiny or empty streams stops early. */
+const MIN_STREAM_COST = 1024
+/** Wall-clock limit for extractPdfTextBounded. */
+const EXTRACT_TIMEOUT_MS = 5000
 /** Strings kept from one `[...]` array. */
 const MAX_ARRAY_ITEMS = 10_000
 
@@ -26,12 +35,13 @@ export function cutText(text: string): string {
 export function extractPdfText(buf: Buffer): string {
   const out = new TextSink()
   let budget = MAX_INFLATED_BYTES
+  let streams = 0
   for (const raw of pdfStreams(buf.toString('latin1'))) {
-    if (out.full || budget <= 0) break
+    if (out.full || budget <= 0 || ++streams > MAX_STREAMS) break
     const max = Math.min(MAX_STREAM_BYTES, budget)
     const decoded = inflated(raw, max)
     // A skipped stream was inflated up to max before it was given up.
-    budget -= decoded?.length ?? max
+    budget -= Math.max(decoded?.length ?? max, MIN_STREAM_COST)
     if (decoded === undefined) continue
     shownStrings(decoded, out)
   }
@@ -64,12 +74,43 @@ function* pdfStreams(pdf: string): Generator<string> {
  * when it inflates to more than max bytes. */
 function inflated(raw: string, max: number): string | undefined {
   const bytes = Buffer.from(raw, 'latin1')
+  // Anything without a zlib header is raw: inflating it only throws.
+  if (!hasZlibHeader(bytes)) return bytes.length <= max ? raw : undefined
   try {
     return inflateSync(bytes, { maxOutputLength: max }).toString('latin1')
   } catch (err) {
     if (err instanceof RangeError) return undefined
     return bytes.length <= max ? raw : undefined
   }
+}
+
+/** The first two bytes of a zlib stream: deflate, a valid check value. */
+function hasZlibHeader(b: Buffer): boolean {
+  return b.length >= 2 && (b[0] ?? 0) === 0x78 && (((b[0] ?? 0) << 8) | (b[1] ?? 0)) % 31 === 0
+}
+
+/** extractPdfText in a worker thread, so a hostile file cannot hold the event
+ * loop; the worker is terminated after the deadline and the text is then
+ * empty. */
+export function extractPdfTextBounded(buf: Buffer, timeoutMs = EXTRACT_TIMEOUT_MS): Promise<string> {
+  return new Promise((resolve) => {
+    const worker = new Worker(new URL('./pdf-worker.ts', import.meta.url), {
+      workerData: buf,
+      resourceLimits: { maxOldGenerationSizeMb: 256 },
+    })
+    let done = false
+    const finish = (text: string): void => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      void worker.terminate()
+      resolve(text)
+    }
+    const timer = setTimeout(() => { finish('') }, timeoutMs)
+    worker.once('message', (text: unknown) => { finish(typeof text === 'string' ? text : '') })
+    worker.once('error', () => { finish('') })
+    worker.once('exit', () => { finish('') })
+  })
 }
 
 /** Collects text pieces up to just past MAX_TEXT_CHARS. */

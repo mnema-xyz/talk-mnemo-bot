@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { describe, it } from 'node:test'
 import { crc32, deflateSync } from 'node:zlib'
-import { extractPdfText, processImage } from '../src/bot/attachments.ts'
+import { extractPdfText, extractPdfTextBounded, processImage } from '../src/bot/attachments.ts'
 import { MAX_TEXT_CHARS, TRUNCATED } from '../src/bot/attachments.ts'
 
 const pdfWith = (...streams: Buffer[]) =>
@@ -107,5 +107,40 @@ const pngDeclaring = (width: number, height: number) => {
 describe('image processing: bounds', () => {
   it('refuses an image declaring 16000 x 16000 pixels before decoding it', async () => {
     await assert.rejects(processImage(pngDeclaring(16_000, 16_000), 'image/png'), /pixel limit/)
+  })
+})
+
+describe('PDF text extraction: crafted stream floods (R2-05)', () => {
+  it('500k empty streams are cheap', () => {
+    const flood = Buffer.from('stream\n\nendstream\n'.repeat(500_000))
+    const ms = elapsed(() => extractPdfText(flood))
+    assert.ok(ms < 500, `took ${Math.round(ms)} ms`)
+  })
+
+  it('500k tiny streams are cheap', () => {
+    const flood = Buffer.from('stream\nAB\nendstream\n'.repeat(500_000))
+    const ms = elapsed(() => extractPdfText(flood))
+    assert.ok(ms < 500, `took ${Math.round(ms)} ms`)
+  })
+
+  it('raw (not deflated) streams are still read', () => {
+    assert.equal(extractPdfText(Buffer.from('stream\nBT (Plain) Tj ET\nendstream\n')), 'Plain')
+  })
+
+  it('the bounded variant reads a PDF in a worker', async () => {
+    const text = await extractPdfTextBounded(pdfWith(deflateSync(Buffer.from('BT (In a worker) Tj ET'))))
+    assert.equal(text, 'In a worker')
+  })
+
+  it('the bounded variant gives up at the deadline and leaves the event loop free', async () => {
+    const bomb = pdfWith(...Array.from({ length: 4000 }, () => deflateSync(Buffer.alloc(3 * 1024 * 1024, 0x20))))
+    let ticks = 0
+    const tick = setInterval(() => ticks++, 10)
+    const start = performance.now()
+    const text = await extractPdfTextBounded(bomb, 50)
+    clearInterval(tick)
+    assert.equal(text, '')
+    assert.ok(performance.now() - start < 1000)
+    assert.ok(ticks > 0, 'the event loop kept running')
   })
 })
