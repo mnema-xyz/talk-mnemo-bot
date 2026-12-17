@@ -30,6 +30,23 @@ export function attachmentRefusal(s: BotSettings, attachment: Attachment, classi
   return undefined
 }
 
+/** A file name for the prompt: one line, no backticks or control characters, at most 100 characters. */
+export function safeFileName(name: string, fallback: string): string {
+  const clean = name
+    .replace(/[\p{Cc}\p{Cf}\u2028\u2029`]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 100)
+  return clean || fallback
+}
+
+/** The text in a code fence that no line of it can close: longer than any run of backticks inside. */
+export function fenced(text: string): string {
+  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((m) => m.length))
+  const fence = '`'.repeat(Math.max(3, longest + 1))
+  return `${fence}\n${text}\n${fence}`
+}
+
 export interface ReaderDeps {
   client: Client
   log: Logger
@@ -79,13 +96,13 @@ export async function convertFile(
       if (d.providerName === 'anthropic') {
         return { attachments: [{ type: 'document', mediaType: 'application/pdf', data: file.buffer.toString('base64') }] }
       }
-      const fname = attachment.original_filename || attachment.filename || 'document.pdf'
-      return { textPrefix: `Attachment (${fname}):\n${extractPdfText(file.buffer) || '[No extractable text]'}` }
+      const fname = safeFileName(attachment.original_filename || attachment.filename || '', 'document.pdf')
+      return { textPrefix: `Attachment (${fname}):\n${fenced(extractPdfText(file.buffer) || '[No extractable text]')}` }
     }
     case 'text': {
       const text = cutText(file.buffer.toString('utf-8'))
-      const fname = attachment.original_filename || attachment.filename || 'file'
-      return { textPrefix: `Attachment (${fname}):\n\`\`\`\n${text}\n\`\`\`` }
+      const fname = safeFileName(attachment.original_filename || attachment.filename || '', 'file')
+      return { textPrefix: `Attachment (${fname}):\n${fenced(text)}` }
     }
     default:
       return undefined
