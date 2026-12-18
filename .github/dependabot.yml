@@ -10,8 +10,14 @@ updates:
       interval: daily
     cooldown:
       default-days: 5
+    # Dependabot sets the commit prefix per ecosystem entry, not per group, so it
+    # is split by dependency type. Runtime dependencies (the @mnema-xyz/* SDKs
+    # included) are shipped in the image: "fix(deps)" is releasable for
+    # release-please, so every such bump produces a Mnemo release. Dev
+    # dependencies stay hidden "build(deps-dev)".
     commit-message:
-      prefix: "build(deps)"
+      prefix: "fix(deps)"
+      prefix-development: "build(deps-dev)"
     groups:
       # First match wins: the SDKs get their own PR, every day.
       mnema-sdk:

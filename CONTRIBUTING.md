@@ -70,7 +70,11 @@ Releases are automatic. After each merge to `main`, release-please opens or
 updates a release pull request that bumps the version and writes
 [CHANGELOG.md](CHANGELOG.md) from the conventional commits (`feat:`, `fix:`, `perf:` and
 `revert:` make a release; before 1.0 both bump the patch number, and a `!` or a
-`BREAKING CHANGE:` bumps the minor number). Merging that pull request creates
+`BREAKING CHANGE:` bumps the minor number). `chore:`, `build:`, `test:` and
+`ci:` commits are hidden and never make a release. Mnemo must always run the
+latest `@mnema-xyz/bot-sdk`, so a bump of a runtime dependency, above all the
+SDK, must use `fix(deps): ...` (Dependabot does this for runtime dependencies);
+`chore(deps)` would merge without a release. Merging that pull request creates
 the tag `vX.Y.Z` and the GitHub release, and the same workflow then builds the
 image for linux/amd64 and linux/arm64 and pushes it to
 `ghcr.io/mnema-xyz/mnemo` as `X.Y.Z`, `X.Y` and `latest`, with provenance
