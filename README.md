@@ -634,19 +634,22 @@ something goes wrong.
   the first real user (or a CI runner), and any process of that user can read
   Mnemo's environment and secret files through `/proc/<pid>/environ` and
   `/proc/<pid>/root`. If other people or jobs log in on the host, pick a uid
-  that no host login uses (for example `10001`), uncomment `user: "10001:10001"`
+  that no other container and no login on the host uses (for example `10002`),
+  never `10001` (Mnema Talk's image runs as 10001) and never `1000`. Give each
+  Mnemo instance on the host its own uid (for example 10002 and 10003), so
+  instances cannot read each other either. Uncomment `user: "10002:10002"`
   in [`docker-compose.yml`](docker-compose.yml) and hand over the data and the
   secrets first:
 
   ```sh
   docker compose down
-  docker run --rm -v mnemo-data:/data alpine chown -R 10001:10001 /data   # volume name is prefixed by the project, see `docker volume ls`
-  chown 10001:10001 secrets/*; chmod 600 secrets/*                         # files used via *_FILE / Docker secrets
+  docker run --rm -v mnemo-data:/data alpine chown -R 10002:10002 /data   # volume name is prefixed by the project, see `docker volume ls`
+  chown 10002:10002 secrets/*; chmod 600 secrets/*                         # files used via *_FILE / Docker secrets
   docker compose up -d
   ```
 
-  On Unraid add `--user 10001:10001` under *Extra Parameters* and
-  `chown -R 10001:10001 /mnt/user/appdata/mnemo`. A single-user host
+  On Unraid add `--user 10002:10002` under *Extra Parameters* and
+  `chown -R 10002:10002 /mnt/user/appdata/mnemo`. A single-user host
   can keep the default.
 - **One instance per bot token.** Two instances would both answer.
 

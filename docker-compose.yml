@@ -28,11 +28,13 @@ services:
     # The image runs as uid 1000, which on most Linux hosts is the first real
     # login (and often a CI runner): that user can read this container's
     # environment and secret files through /proc. On a shared host run Mnemo
-    # under a dedicated uid that no host login uses, e.g. 10001:10001, and
+    # under a dedicated uid that no other container or login on the host uses,
+    # e.g. 10002:10002 (never 10001, which Mnema Talk uses, or 1000), one uid
+    # per instance, and
     # chown the data volume and any secret files to it first (README,
     # "Running in production"). Leave it commented to keep uid 1000, so
     # existing volumes keep working.
-    # user: "10001:10001"
+    # user: "10002:10002"
     read_only: true
     tmpfs:
       - /tmp
