@@ -70,7 +70,7 @@ describe('release workflow', () => {
     const start = wf.indexOf(`\n  ${name}:\n`)
     assert.ok(start >= 0, `job ${name} exists`)
     const rest = wf.slice(start + 1)
-    const next = rest.slice(1).search(/\n  [a-z-]+:\n/)
+    const next = rest.slice(1).search(/\n {2}[a-z-]+:\n/)
     return next < 0 ? rest : rest.slice(0, next + 1)
   }
 
