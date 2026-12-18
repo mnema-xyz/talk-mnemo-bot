@@ -178,7 +178,8 @@ from the [Mnema Talk template](https://github.com/mnema-xyz/talk/blob/main/doc/p
 
 The *Appdata path* (`/mnt/user/appdata/mnemo`) holds only the day's token
 count, so a restart cannot reset the budget. The container runs read-only with
-all capabilities dropped. To update, use the Docker tab's *check for updates*;
+all capabilities dropped. On a shared Unraid server run it under a dedicated
+uid, see [Running in production](#running-in-production). To update, use the Docker tab's *check for updates*;
 the template follows the `0.1` tag, which carries the patch releases (read the
 [changelog](CHANGELOG.md) before changing the minor line). Problems:
 [Troubleshooting](#troubleshooting).
@@ -628,6 +629,25 @@ something goes wrong.
   unattended update, verify the tag and then deploy that digest
   (`ghcr.io/mnema-xyz/mnemo@sha256:...`), so nothing can change between the
   check and the pull.
+- **Run under a dedicated uid on a shared host.** The image runs as uid/gid
+  1000 so that existing volumes keep working. On most Linux hosts uid 1000 is
+  the first real user (or a CI runner), and any process of that user can read
+  Mnemo's environment and secret files through `/proc/<pid>/environ` and
+  `/proc/<pid>/root`. If other people or jobs log in on the host, pick a uid
+  that no host login uses (for example `10001`), uncomment `user: "10001:10001"`
+  in [`docker-compose.yml`](docker-compose.yml) and hand over the data and the
+  secrets first:
+
+  ```sh
+  docker compose down
+  docker run --rm -v mnemo-data:/data alpine chown -R 10001:10001 /data   # volume name is prefixed by the project, see `docker volume ls`
+  chown 10001:10001 secrets/*; chmod 600 secrets/*                         # files used via *_FILE / Docker secrets
+  docker compose up -d
+  ```
+
+  On Unraid add `--user 10001:10001` under *Extra Parameters* and
+  `chown -R 10001:10001 /mnt/user/appdata/mnemo`. A single-user host
+  can keep the default.
 - **One instance per bot token.** Two instances would both answer.
 
 ## Troubleshooting

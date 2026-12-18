@@ -39,6 +39,12 @@ describe('repository', () => {
   })
 
 
+  it('documents running under a dedicated uid instead of the image default 1000', () => {
+    assert.match(read('docker-compose.yml'), /^ {4}# user: "10001:10001"$/m)
+    assert.match(read('README.md'), /Run under a dedicated uid on a shared host/)
+    assert.match(read('README.md'), /Extra Parameters/)
+  })
+
   it('keeps secrets, state and bulk out of the Docker build context', () => {
     const ignored = read('.dockerignore').split('\n').map((l) => l.trim())
     for (const p of ['.env', '.env.*', '.git', 'node_modules', 'data', 'test/integration/mnemo.log']) assert.ok(ignored.includes(p), p)
