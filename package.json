@@ -27,7 +27,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.18.0",
-    "@mnema-xyz/bot-sdk": "3.6.2",
+    "@mnema-xyz/bot-sdk": "3.6.3",
     "openai": "7.71.0",
     "sharp": "0.35.6",
     "zod": "4.6.7"
