@@ -40,7 +40,13 @@ describe('repository', () => {
 
 
   it('documents running under a dedicated uid instead of the image default 1000', () => {
-    assert.match(read('docker-compose.yml'), /^ {4}# user: "10001:10001"$/m)
+    assert.match(read('docker-compose.yml'), /^ {4}# user: "10002:10002"$/m)
+    // 10001 is Mnema Talk's uid on the same host: it may only appear in a "never" warning
+    for (const f of ['README.md', 'docker-compose.yml']) {
+      for (const line of read(f).split('\n').filter((l) => l.includes('10001'))) assert.match(line, /never|not|Talk/i, `${f}: ${line}`)
+    }
+    assert.doesNotMatch(read('README.md'), /chown[^\n]*10001|--user 10001|user: "10001/)
+    assert.match(read('README.md'), /never `10001`/)
     assert.match(read('README.md'), /Run under a dedicated uid on a shared host/)
     assert.match(read('README.md'), /Extra Parameters/)
   })
