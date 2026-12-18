@@ -7,10 +7,14 @@ name: release
 # 2. Merging that pull request makes release-please create the tag vX.Y.Z and
 #    the GitHub release. A tag created with GITHUB_TOKEN starts no other
 #    workflow, so the image is built in this same workflow.
-# 3. The image job checks the tagged commit again (lint, types, tests), builds
-#    linux/amd64 and linux/arm64 and pushes ghcr.io/mnema-xyz/mnemo with the
-#    tags X.Y.Z, X.Y and latest, plus provenance and SBOM attestations, and
-#    signs the pushed digest with cosign (keyless, the workflow's identity).
+# 3. The check job runs the tagged commit through lint, types and tests with a
+#    read-only token: dependency code runs there and nowhere else.
+# 4. The image job holds packages:write and id-token:write, so it runs no
+#    repository or dependency code on the runner. It checks the tag out,
+#    builds linux/amd64 and linux/arm64 from a clean export of that commit
+#    (git archive), pushes ghcr.io/mnema-xyz/mnemo with the tags X.Y.Z, X.Y and
+#    latest, plus provenance and SBOM attestations, and signs the pushed
+#    digest with cosign (keyless, the workflow's identity).
 #
 # Run it by hand with a tag to build and push the image of an existing release.
 
@@ -48,11 +52,52 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
-  image:
+  # Runs dependency code (eslint, tsc, the test runner): no packages, no
+  # id-token, so nothing here can sign or push.
+  check:
     needs: release-please
     # Not skipped when release-please is: a manual run has no such job.
     if: >-
       always() && (
+        needs.release-please.outputs.release_created == 'true' ||
+        github.event_name == 'workflow_dispatch'
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ needs.release-please.outputs.tag_name || inputs.tag }}
+    steps:
+      - name: The tag is a plain release tag
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::not a release tag: vX.Y.Z expected"
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ env.TAG }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: The tagged commit passes the checks
+        run: |
+          scripts/release-check.sh
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run lint
+          npm run typecheck
+          npm test
+
+  image:
+    needs: [release-please, check]
+    # Not skipped when release-please is: a manual run has no such job.
+    # always() lets a manual run through, so a failed check is refused here.
+    if: >-
+      always() && needs.check.result == 'success' && (
         needs.release-please.outputs.release_created == 'true' ||
         github.event_name == 'workflow_dispatch'
       )
@@ -87,16 +132,15 @@ jobs:
         id: rev
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-      - name: The tagged commit passes the checks
+      - name: Export the tagged commit
+        id: src
         run: |
-          scripts/release-check.sh
-          npm ci --ignore-scripts --no-audit --no-fund
-          npm run lint
-          npm run typecheck
-          npm test
+          # A clean export of the commit: nothing but tracked files can reach
+          # the build context. No repository or dependency script runs here.
+          dir="$RUNNER_TEMP/src"
+          mkdir -p "$dir"
+          git archive --format=tar HEAD | tar -x -C "$dir"
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -124,7 +168,7 @@ jobs:
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         id: build
         with:
-          context: .
+          context: ${{ steps.src.outputs.dir }}
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}

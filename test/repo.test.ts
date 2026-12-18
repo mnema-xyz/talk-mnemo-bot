@@ -63,3 +63,37 @@ describe('repository', () => {
     assert.match(docker, /dependency-name: node[\s\S]*version-update:semver-major/)
   })
 })
+
+describe('release workflow', () => {
+  const wf = read('.github/workflows/release.yml')
+  const job = (name: string) => {
+    const start = wf.indexOf(`\n  ${name}:\n`)
+    assert.ok(start >= 0, `job ${name} exists`)
+    const rest = wf.slice(start + 1)
+    const next = rest.slice(1).search(/\n {2}[a-z-]+:\n/)
+    return next < 0 ? rest : rest.slice(0, next + 1)
+  }
+
+  it('runs dependency code only in a job without packages or id-token', () => {
+    const check = job('check')
+    assert.match(check, /npm ci --ignore-scripts/)
+    assert.match(check, /npm test/)
+    assert.doesNotMatch(check, /packages:|id-token:/)
+  })
+
+  it('runs no repository or dependency code in the job that signs the image', () => {
+    const image = job('image')
+    assert.match(image, /packages: write/)
+    assert.match(image, /id-token: write/)
+    assert.doesNotMatch(image, /npm |npx |node |setup-node|release-check\.sh|scripts\//)
+    assert.match(image, /needs: \[release-please, check\]/)
+    assert.match(image, /needs\.check\.result == 'success'/)
+    assert.match(image, /git archive/)
+    assert.doesNotMatch(image, /context: \.\s/)
+  })
+
+  it('keeps the signing identity the host updater expects', () => {
+    assert.match(wf, /^name: release$/m)
+    assert.match(wf, /cosign sign --yes "\$IMAGE@\$DIGEST"/)
+  })
+})
