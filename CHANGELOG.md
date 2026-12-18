@@ -8,6 +8,13 @@ written by release-please from the commit titles. Container images:
 Mnemo is licensed under the MIT License from the release after 0.1.3. Earlier
 releases (up to and including 0.1.3) stay AGPL-3.0-only.
 
+## [0.1.24](https://github.com/mnema-xyz/talk-mnemo-bot/compare/v0.1.23...v0.1.24) (2026-12-18)
+
+
+### Bug Fixes
+
+* **engine:** charge worst case when usage is missing and size PDFs for the budget (R10-13, R10-14) ([#73](https://github.com/mnema-xyz/talk-mnemo-bot/issues/73)) ([847c7f4](https://github.com/mnema-xyz/talk-mnemo-bot/commit/847c7f432333aaf1ec2ff89882a6e46c08e955f2))
+
 ## [0.1.23](https://github.com/mnema-xyz/talk-mnemo-bot/compare/v0.1.22...v0.1.23) (2026-12-18)
 
 
