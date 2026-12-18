@@ -207,6 +207,36 @@ describe('Engine: the daily budget', () => {
   })
 })
 
+describe('Engine: budget estimates', () => {
+  const zero = { dailyTokens: 0, dailyCostUsd: 0, inputUsdPerMTok: 0, outputUsdPerMTok: 0 }
+
+  it('charges the worst case when the provider reports no usage', async () => {
+    const budget = new Budget(zero)
+    const p = fakeProvider([{ text: 'hi', usage: { inputTokens: 0, outputTokens: 0 } }])
+    await engine(p, { maxOutputTokens: 1000 }, budget).ask({ ...ask, question: 'q' })
+    const spent = budget.snapshot()
+    assert.equal(spent.outputTokens, 1000)
+    assert.ok(spent.inputTokens > 0)
+  })
+
+  it('reserves a large PDF by its size, not a flat 1600 tokens', async () => {
+    const pdf = { type: 'document' as const, mediaType: 'application/pdf', data: 'A'.repeat(3_000_000) } // ~1M tokens by size, capped
+    const budget = new Budget({ ...zero, dailyTokens: 100_000 })
+    const p = fakeProvider([{ text: 'hi' }])
+    const r = await engine(p, {}, budget).ask({ ...ask, question: 'q', attachments: [pdf] })
+    assert.equal(r.kind === 'refused' && r.reason, 'budget')
+    assert.equal(p.requests.length, 0, 'the provider is never called')
+  })
+
+  it('reconciles a PDF reservation to the real usage after the call', async () => {
+    const pdf = { type: 'document' as const, mediaType: 'application/pdf', data: 'A'.repeat(30_000) }
+    const budget = new Budget({ ...zero, dailyTokens: 1_000_000 })
+    const p = fakeProvider([{ text: 'hi', usage: { inputTokens: 700, outputTokens: 50 } }])
+    await engine(p, {}, budget).ask({ ...ask, question: 'q', attachments: [pdf] })
+    assert.equal(budget.snapshot().inputTokens, 700)
+  })
+})
+
 describe('Engine: prompts and provider calls', () => {
   it('sends the same system prompt at any time and the time and name as context', async () => {
     const run = async (now: string, askerName: string) => {

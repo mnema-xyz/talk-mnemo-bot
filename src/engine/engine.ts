@@ -120,6 +120,8 @@ export class Engine {
     return undefined
   }
 
+  private warnedNoUsage = false
+
   async ask(input: AskInput): Promise<AskResult> {
     const question = input.question.trim()
     if (!question) return { kind: 'refused', reason: 'empty', retryMs: 0, text: 'What would you like to know? Ask me anything.' }
@@ -181,7 +183,15 @@ export class Engine {
       return this.providerRefusal(err)
     }
     addUsage(conv.usage, res.usage)
-    reservation.settle(res.usage)
+    // A provider that reports no usage at all (some openai-compatible
+    // gateways) must not make the call free: book the reserved worst case.
+    if (res.usage.inputTokens === 0 && res.usage.outputTokens === 0) {
+      if (!this.warnedNoUsage) {
+        this.warnedNoUsage = true
+        this.d.log.warn('provider_usage_missing', { provider: this.d.provider.name, message: 'the provider reported no usage; the budget counts the worst-case estimate for each call' })
+      }
+      reservation.settle(worstCase)
+    } else reservation.settle(res.usage)
 
     if (res.stop === 'refusal') return { kind: 'done', text: 'I can not help with that one.' }
     if (res.stop !== 'tool_use' || res.toolCalls.length === 0) {
@@ -275,12 +285,26 @@ export function estimateTokens(text: string): number {
   return Math.ceil(latin / 3) + other
 }
 
+const IMAGE_TOKENS = 1600
+const DOCUMENT_TOKENS_FLOOR = 1600
+const DOCUMENT_TOKENS_CAP = 190_000
+
+/**
+ * What one attachment may cost. An image is a flat estimate; a document (PDF)
+ * is sent whole and billed by its pages, so it is estimated from its size
+ * (base64 characters / 3 is about the bytes / 4), with a floor and a cap.
+ */
+function attachmentTokens(a: MediaAttachment): number {
+  if (a.type === 'image') return IMAGE_TOKENS
+  return Math.min(DOCUMENT_TOKENS_CAP, Math.max(DOCUMENT_TOKENS_FLOOR, Math.ceil(a.data.length / 3)))
+}
+
 function turnsTokens(turns: Turn[]): number {
   let n = 0
   for (const t of turns) {
     if (t.role === 'tool') for (const r of t.results) n += estimateTokens(r.content)
     else n += estimateTokens(t.text)
-    if (t.role === 'user' && t.attachments) n += t.attachments.length * 1600
+    if (t.role === 'user' && t.attachments) for (const a of t.attachments) n += attachmentTokens(a)
     if (t.role === 'assistant') n += estimateTokens(JSON.stringify(t.toolCalls)) + (t.raw === undefined ? 0 : estimateTokens(JSON.stringify(t.raw)))
   }
   return n
