@@ -8,6 +8,14 @@ written by release-please from the commit titles. Container images:
 Mnemo is licensed under the MIT License from the release after 0.1.3. Earlier
 releases (up to and including 0.1.3) stay AGPL-3.0-only.
 
+## [0.1.22](https://github.com/mnema-xyz/talk-mnemo-bot/compare/v0.1.21...v0.1.22) (2026-12-18)
+
+
+### Documentation
+
+* **compose:** document running Mnemo under a dedicated uid (R3-01) ([#68](https://github.com/mnema-xyz/talk-mnemo-bot/issues/68)) ([1a652c6](https://github.com/mnema-xyz/talk-mnemo-bot/commit/1a652c6421d88e4b782ef598c5cf2d645f60a65d))
+* stop recommending uid 10001 (Mnema Talk's uid) for Mnemo (R4-13) ([#70](https://github.com/mnema-xyz/talk-mnemo-bot/issues/70)) ([0c291fb](https://github.com/mnema-xyz/talk-mnemo-bot/commit/0c291fb5cc2b684702fdd0d7099bf9b7f8cabe62))
+
 ## [0.1.21](https://github.com/mnema-xyz/talk-mnemo-bot/compare/v0.1.20...v0.1.21) (2026-12-17)
 
 
