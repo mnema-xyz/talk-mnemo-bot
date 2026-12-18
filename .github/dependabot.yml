@@ -1,17 +1,21 @@
 # Weekly dependency updates, one grouped PR per ecosystem. Security updates
 # come at once. npm updates wait 5 days, docker and actions 7 days, after a release (cooldown).
+# The Mnema SDKs (@mnema-xyz/*) get their own PR and are checked daily; they
+# keep the normal cooldown. Security updates bypass it.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /
     schedule:
-      interval: weekly
-      day: monday
+      interval: daily
     cooldown:
       default-days: 5
     commit-message:
       prefix: "build(deps)"
     groups:
+      # First match wins: the SDKs get their own PR, every day.
+      mnema-sdk:
+        patterns: ["@mnema-xyz/*"]
       npm:
         patterns: ["*"]
     ignore:
