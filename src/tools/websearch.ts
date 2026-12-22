@@ -1,6 +1,7 @@
 // Optional web search through Brave Search or Tavily. Off unless the
 // operator sets a key; without one the model never sees this tool.
 import { z } from 'zod'
+import { safeSlice } from '../text.ts'
 import { defineTool, getJson, ToolError, type Tool } from './types.ts'
 
 export type SearchBackend = 'brave' | 'tavily'
@@ -27,15 +28,14 @@ const clip = (s: string | undefined, max = MAX_SNIPPET): string => {
     prev = text
     text = text.replace(/<[^>]*>/g, '')
   } while (text !== prev)
-  return text
+  return safeSlice(text
     .replace(/<[^>]*$/, '') // an unclosed tag at the end
     .replace(/&(amp|quot|apos|nbsp|#39);/gi, (_m, e: string) => ({ amp: '&', quot: '"', apos: "'", nbsp: ' ', '#39': "'" })[e.toLowerCase()] ?? ' ')
     .replace(/&#?\w+;/g, ' ') // other entities, &lt; and &gt; included
     .replace(/[<>]/g, '')
     .replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, ' ')
     .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, max)
+    .trim(), max)
 }
 
 /** A result link: only http(s), as the service wrote it, without control characters. */

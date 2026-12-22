@@ -10,7 +10,7 @@ import {
 import sharp from 'sharp'
 import { customId } from './delivery.ts'
 
-export { cutText, extractPdfText, extractPdfTextBounded, MAX_TEXT_CHARS, TRUNCATED } from './file-text.ts'
+export { cutText, decodeText, extractPdfText, extractPdfTextBounded, MAX_TEXT_CHARS, TRUNCATED } from './file-text.ts'
 
 export type AttachmentType = 'image' | 'pdf' | 'text' | 'unsupported'
 
@@ -127,6 +127,9 @@ export async function processImage(
   const height = meta.height
   const needsResize = width > MAX_PX || height > MAX_PX || buffer.length > MAX_BYTES
 
+  // Phone photos carry their orientation in EXIF; without this the model sees
+  // them sideways. rotate() applies it and drops the tag (the output is re-encoded anyway).
+  s = s.rotate()
   if (needsResize) {
     s = s.resize({
       width: Math.min(width || 2048, 2048),

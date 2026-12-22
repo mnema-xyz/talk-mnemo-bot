@@ -36,9 +36,19 @@ export function defineTool<S extends z.ZodType>(t: Tool<S>): Tool<S> {
   return t
 }
 
+const MAX_BODY_CHARS = 2_000_000
+
 /** Fetches JSON and turns HTTP failures into a ToolError. */
 export async function getJson(ctx: ToolContext, url: string, init?: RequestInit): Promise<unknown> {
   const res = await ctx.fetch(url, init)
-  if (!res.ok) throw new ToolError(`${new URL(url).host} answered ${res.status}`)
-  return await res.json()
+  const host = new URL(url).host
+  if (res.status === 429) throw new ToolError(`${host} is rate limiting requests or its quota is used up; try again later`)
+  if (!res.ok) throw new ToolError(`${host} answered ${res.status}`)
+  const text = await res.text()
+  if (text.length > MAX_BODY_CHARS) throw new ToolError(`${host} sent an answer that is too large`)
+  try {
+    return JSON.parse(text) as unknown
+  } catch {
+    throw new ToolError(`${host} did not send JSON`)
+  }
 }

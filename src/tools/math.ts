@@ -249,8 +249,14 @@ function logOf(x: number, base: number): number {
 
 function roundTo(x: number, digits: number): number {
   if (!Number.isInteger(digits) || digits < 0 || digits > 15) throw new MathError('round takes 0 to 15 digits')
-  const f = 10 ** digits
-  return Math.round(x * f) / f
+  if (!Number.isFinite(x) || Math.abs(x) >= 2 ** 52) return x // already a whole number
+  // Shift the decimal point in the decimal text, not by multiplying: 1.005 * 100
+  // is 100.49999999999999 and would round to 1 instead of 1.01. Halves go away
+  // from zero, so round(-2.5) = -3 like round(2.5) = 3 (Math.round gives -2).
+  const [mantissa = '0', exponent = '0'] = Math.abs(x).toExponential().split('e')
+  const shifted = Math.round(Number(`${mantissa}e${Number(exponent) + digits}`))
+  const back = Number(`${shifted}e-${digits}`)
+  return x < 0 ? -back : back
 }
 
 function factorial(n: number): number {

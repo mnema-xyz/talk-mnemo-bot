@@ -3,7 +3,7 @@
 import { MaxBytesExceededError, NotFoundError, type Attachment, type Client } from '@mnema-xyz/bot-sdk'
 import type { Logger } from '../log.ts'
 import type { MediaAttachment } from '../providers/types.ts'
-import { cutText, extractPdfTextBounded, processImage, readStreamWithCap, type AttachmentClassification } from './attachments.ts'
+import { cutText, decodeText, extractPdfTextBounded, processImage, readStreamWithCap, type AttachmentClassification } from './attachments.ts'
 import { maxAttachmentBytes, type BotSettings } from './settings.ts'
 
 /** What a question gets from its attachment: media for the provider, or text
@@ -100,7 +100,9 @@ export async function convertFile(
       return { textPrefix: `Attachment (${fname}):\n${fenced((await extractPdfTextBounded(file.buffer)) || '[No extractable text]')}` }
     }
     case 'text': {
-      const text = cutText(file.buffer.toString('utf-8'))
+      const decoded = decodeText(file.buffer)
+      if (decoded === undefined) return `That file is not text, so I can't read it.`
+      const text = cutText(decoded)
       const fname = safeFileName(attachment.original_filename || attachment.filename || '', 'file')
       return { textPrefix: `Attachment (${fname}):\n${fenced(text)}` }
     }

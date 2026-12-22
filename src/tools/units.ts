@@ -63,7 +63,7 @@ const UNITS = new Map<string, Unit>([
   ...U('speed', 1, 'm/s', 'meters per second', 'metres per second'),
   ...U('speed', 1 / 3.6, 'km/h', 'kmh', 'kph', 'kilometers per hour', 'kilometres per hour'),
   ...U('speed', 0.44704, 'mph', 'miles per hour'),
-  ...U('speed', 0.514444444, 'kn', 'knot', 'knots'),
+  ...U('speed', 1852 / 3600, 'kn', 'knot', 'knots'),
   // time, base second
   ...U('time', 1, 's', 'sec', 'second', 'seconds'),
   ...U('time', 0.001, 'ms', 'millisecond', 'milliseconds'),
@@ -117,8 +117,11 @@ export function convertUnits(value: number, from: string, to: string): number {
   const f = lookup(from)
   const t = lookup(to)
   if (f.dim !== t.dim) throw new ToolError(`cannot convert ${f.dim} (${from}) to ${t.dim} (${to})`)
-  const base = value * f.factor + f.offset
-  if (f.dim === 'temperature' && base < 0) throw new ToolError('that is below absolute zero')
+  let base = value * f.factor + f.offset
+  // A hair of tolerance: -459.67 °F is absolute zero exactly, but its kelvin
+  // value comes out as -1e-14 in floating point.
+  if (f.dim === 'temperature' && base < -1e-9) throw new ToolError('that is below absolute zero')
+  if (f.dim === 'temperature' && base < 0) base = 0
   return (base - t.offset) / t.factor
 }
 

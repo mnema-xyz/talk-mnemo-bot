@@ -68,8 +68,10 @@ export function fromLocal(local: string, zone: string): Date {
   const [, y, mo, d, h, mi] = m.map(Number) as [number, number, number, number, number, number]
   if (h > 23) throw new ToolError(`there is no hour ${h}: use 0 to 23`)
   if (mi > 59) throw new ToolError(`there is no minute ${mi}: use 0 to 59`)
-  const guess = Date.UTC(y, mo - 1, d, h, mi)
-  const g = new Date(guess)
+  // Date.UTC maps the years 0 to 99 to 1900 to 1999; set the year outright.
+  const g = new Date(Date.UTC(2000, mo - 1, d, h, mi))
+  g.setUTCFullYear(y)
+  const guess = g.getTime()
   if (g.getUTCMonth() !== mo - 1 || g.getUTCDate() !== d) {
     const month = new Date(Date.UTC(2000, Math.min(Math.max(mo, 1), 12) - 1, 1)).toLocaleString('en', { month: 'long', timeZone: 'UTC' })
     throw new ToolError(mo < 1 || mo > 12 ? `there is no month ${mo}` : `the date does not exist: there is no ${d} ${month} ${y}`)

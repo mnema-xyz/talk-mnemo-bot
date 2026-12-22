@@ -4,6 +4,7 @@
 // extractPdfTextBounded, which runs it in a worker thread under a deadline.
 import { Worker } from 'node:worker_threads'
 import { inflateSync } from 'node:zlib'
+import { safeSlice } from '../text.ts'
 
 /** Text from a file is cut to this many characters. */
 export const MAX_TEXT_CHARS = 40_000
@@ -25,9 +26,24 @@ const EXTRACT_TIMEOUT_MS = 5000
 /** Strings kept from one `[...]` array. */
 const MAX_ARRAY_ITEMS = 10_000
 
+/** A text file's characters: UTF-8 (a BOM dropped) or UTF-16 with a BOM, which
+ * Windows editors write. undefined when the bytes are binary (a NUL in what is
+ * not UTF-16), so a renamed binary file is not sent as garbage. */
+export function decodeText(buf: Buffer): string | undefined {
+  if (buf[0] === 0xff && buf[1] === 0xfe) return buf.subarray(2).toString('utf16le')
+  if (buf[0] === 0xfe && buf[1] === 0xff) {
+    const swapped = Buffer.from(buf.subarray(2))
+    swapped.swap16()
+    return swapped.toString('utf16le')
+  }
+  if (buf.subarray(0, 8192).includes(0)) return undefined
+  const text = buf.toString('utf-8')
+  return text.startsWith('\uFEFF') ? text.slice(1) : text
+}
+
 /** The text, cut to MAX_TEXT_CHARS with the marker when it is longer. */
 export function cutText(text: string): string {
-  return text.length > MAX_TEXT_CHARS ? `${text.slice(0, MAX_TEXT_CHARS)}${TRUNCATED}` : text
+  return text.length > MAX_TEXT_CHARS ? `${safeSlice(text, MAX_TEXT_CHARS)}${TRUNCATED}` : text
 }
 
 /** The text shown by the Tj and TJ operators of a PDF's content streams,
@@ -168,16 +184,28 @@ function step(s: string, scan: Scan, out: TextSink): boolean {
     const items = scan.array ?? []
     scan.array = undefined
     scan.i = skipSpace(s, scan.i + 1)
-    if (s.startsWith('TJ', scan.i)) for (const item of items) out.add(item)
+    // The pieces of one TJ array are one run of text: small kerning numbers
+    // sit inside words ("W" 83 "orld"), so only a wide gap becomes a space.
+    if (s.startsWith('TJ', scan.i)) out.add(items.join(''))
   } else if (ch === 'T' && s[scan.i + 1] === 'j' && scan.last !== undefined) {
     out.add(scan.last)
     scan.last = undefined
     scan.i += 2
+  } else if (scan.array && /[-+.\d]/.test(ch)) {
+    adjustment(s, scan)
   } else {
     if (!/\s/.test(ch)) scan.last = undefined
     scan.i++
   }
   return true
+}
+
+/** A number inside a TJ array: a gap of 200 thousandths of an em or more
+ * (written negative) is a word space, a smaller one is kerning inside a word. */
+function adjustment(s: string, scan: Scan): void {
+  const num = /^[-+]?(?:\d+\.?\d*|\.\d+)/.exec(s.slice(scan.i, scan.i + 32))
+  if (num && Number(num[0]) <= -200) keep(scan, ' ')
+  scan.i += num ? num[0].length : 1
 }
 
 /** Keeps a string of an open array, up to MAX_ARRAY_ITEMS strings and
@@ -225,6 +253,10 @@ function escaped(s: string, i: number, text: Pieces): number {
     return i + octal.length - 1
   }
   const next = s[i] ?? ''
+  // A backslash before a line break continues the string on the next line:
+  // the break itself is not part of the text.
+  if (next === '\n') return i
+  if (next === '\r') return s[i + 1] === '\n' ? i + 1 : i
   text.add(ESCAPES[next] ?? next)
   return i
 }

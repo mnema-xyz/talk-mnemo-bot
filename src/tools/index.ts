@@ -2,6 +2,7 @@
 // the model is validated and run.
 import { z } from 'zod'
 import type { ToolResult, ToolSpec } from '../providers/types.ts'
+import { safeSlice } from '../text.ts'
 import { calculator } from './calculator.ts'
 import { datetime } from './datetime.ts'
 import { ToolError, type Tool, type ToolContext } from './types.ts'
@@ -56,7 +57,7 @@ export async function runTool(
   }
   try {
     const out = await tool.run(parsed.data, ctx)
-    const content = out.length > MAX_RESULT_CHARS ? `${out.slice(0, MAX_RESULT_CHARS)}…(cut)` : out
+    const content = out.length > MAX_RESULT_CHARS ? `${safeSlice(out, MAX_RESULT_CHARS)}…(cut)` : out
     return { id: call.id, name: call.name, content, isError: false }
   } catch (err) {
     if (err instanceof ToolError) return fail(err.message)

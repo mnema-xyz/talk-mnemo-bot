@@ -83,19 +83,32 @@ const Forecast = z.object({
   daily_units: z.record(z.string(), z.string()).optional(),
 })
 
+/** The result a hint such as "Spain", "ES" or "Illinois" names: a whole value
+ * first, then a word that starts with it (at least 3 letters). Never a bare
+ * substring: "in" is not Indiana or Argentina. */
+function matchHint(results: Place[], hint: string): Place | undefined {
+  const fields = (r: Place) => [r.country, r.country_code, r.admin1].flatMap((v) => (v === undefined ? [] : [v.toLowerCase()]))
+  const exact = results.find((r) => fields(r).includes(hint))
+  if (exact) return exact
+  if (hint.length < 3) return undefined
+  return results.find((r) => fields(r).some((v) => v.split(/[\s-]+/).some((w) => w.startsWith(hint)) || v.startsWith(hint)))
+}
+
 /** Resolves "Marbella" or "Marbella, Spain" to coordinates. */
 export async function geocode(ctx: ToolContext, query: string): Promise<Place> {
   const [name = '', ...rest] = query.split(',').map((s) => s.trim())
   const hint = rest.join(' ').toLowerCase()
   if (!name) throw new ToolError('no place name given')
   const url = `${GEOCODE_URL}?${new URLSearchParams({ name, count: '10', language: 'en', format: 'json' }).toString()}`
-  const body = z.object({ results: z.array(GeoResult).optional() }).safeParse(await getJson(ctx, url))
-  const results = body.success ? (body.data.results ?? []) : []
+  const body = z.object({ results: z.array(z.unknown()).optional() }).safeParse(await getJson(ctx, url))
+  // One odd entry must not hide the valid ones next to it.
+  const results = (body.success ? (body.data.results ?? []) : []).flatMap((r) => {
+    const p = GeoResult.safeParse(r)
+    return p.success ? [p.data] : []
+  })
   if (results.length === 0) throw new ToolError(`no place called "${query}" was found`)
   if (hint) {
-    const match = results.find((r) =>
-      [r.country, r.country_code, r.admin1].some((v) => v !== undefined && v.toLowerCase().includes(hint)),
-    )
+    const match = matchHint(results, hint)
     if (match) return match
   }
   // Results come ordered by population, so the first is the likeliest.
@@ -142,7 +155,7 @@ export const weather = defineTool({
           conditions: describeWeatherCode(f.current.weather_code),
           humidity_percent: f.current.relative_humidity_2m,
           wind: f.current.wind_speed_10m !== undefined ? `${f.current.wind_speed_10m} ${windUnit}` : undefined,
-          precipitation: f.current.precipitation,
+          precipitation: f.current.precipitation !== undefined ? `${f.current.precipitation} ${units === 'imperial' ? 'in' : 'mm'}` : undefined,
         }
       : undefined
 
@@ -154,6 +167,7 @@ export const weather = defineTool({
           min: d.temperature_2m_min?.[i] != null ? `${d.temperature_2m_min[i]} ${tempUnit}` : undefined,
           max: d.temperature_2m_max?.[i] != null ? `${d.temperature_2m_max[i]} ${tempUnit}` : undefined,
           rain_chance_percent: d.precipitation_probability_max?.[i] ?? undefined,
+          rain_amount: d.precipitation_sum?.[i] != null ? `${d.precipitation_sum[i]} ${units === 'imperial' ? 'in' : 'mm'}` : undefined,
           wind_max: d.wind_speed_10m_max?.[i] != null ? `${d.wind_speed_10m_max[i]} ${windUnit}` : undefined,
         }))
       : []
