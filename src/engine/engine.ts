@@ -177,11 +177,7 @@ export class Engine {
         signal: AbortSignal.timeout(s.providerTimeoutMs),
       })
     } catch (err) {
-      // An HTTP error status (bad key, 429, 4xx, 5xx) means the provider
-      // refused or did not finish the call: nothing is billed. A timeout or
-      // dropped connection reports no usage, but the provider may have worked
-      // on it (and bill it): count the worst case.
-      reservation.settle(err instanceof ProviderError && err.status !== undefined && err.status >= 400 ? { inputTokens: 0, outputTokens: 0 } : worstCase)
+      reservation.settle(billedOnError(err, worstCase))
       return this.providerRefusal(err)
     }
     addUsage(conv.usage, res.usage)
@@ -325,4 +321,26 @@ function addUsage(total: Usage, call: Usage): void {
   total.outputTokens += call.outputTokens
   if (call.cacheReadTokens) total.cacheReadTokens = (total.cacheReadTokens ?? 0) + call.cacheReadTokens
   if (call.cacheWriteTokens) total.cacheWriteTokens = (total.cacheWriteTokens ?? 0) + call.cacheWriteTokens
+}
+
+/** HTTP statuses of a refused call that the provider does not bill: the
+ * request was rejected or never started, so booking the worst case would
+ * only empty the daily budget (a wrong key, rate limits, an outage). */
+function isUnbilledStatus(status: number): boolean {
+  if (status >= 400 && status < 500) return status !== 408
+  return status === 500 || status === 502 || status === 503 || status === 529
+}
+
+/**
+ * What a failed provider call counts against the budget: the usage its
+ * response reported, nothing for a refusal that is known not to be billed, and
+ * the worst case for anything else. A timeout, an abort, a dropped connection
+ * and a gateway timeout (408, 504, 522, 524) leave it unknown whether the
+ * provider worked on the request, so those keep the worst case.
+ */
+function billedOnError(err: unknown, worstCase: { inputTokens: number; outputTokens: number }): { inputTokens: number; outputTokens: number } {
+  if (!(err instanceof ProviderError)) return worstCase
+  if (err.usage && (err.usage.inputTokens > 0 || err.usage.outputTokens > 0)) return err.usage
+  if (err.status !== undefined && isUnbilledStatus(err.status)) return { inputTokens: 0, outputTokens: 0 }
+  return worstCase
 }

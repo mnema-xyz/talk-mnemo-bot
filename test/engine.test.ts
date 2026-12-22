@@ -305,21 +305,43 @@ describe('Engine: provider failures', () => {
     assert.deepEqual(lines[0], { msg: 'provider_error', provider: 'x', status: 400, message: 'the AI provider answered with an error (400)', detail: 'BadRequestError: 400 model: m is not valid' })
   })
 
-  it('books nothing for an HTTP error status, but the worst case for a timeout', async () => {
-    const budget = new Budget({ dailyTokens: 1_000_000, dailyCostUsd: 0, inputUsdPerMTok: 0, outputUsdPerMTok: 0 })
+})
+
+describe('Engine: what a failed provider call books', () => {
+  it('books nothing for a refused call, the worst case when the provider may have worked on it', async () => {
+    const unbilled = [400, 401, 403, 404, 413, 422, 429, 451, 499, 500, 502, 503, 529]
+    const billed: (number | undefined)[] = [408, 501, 504, 520, 522, 524, 599, undefined]
     const failWith = (err: ProviderError): Provider => ({ name: 'x', model: 'm', chat: () => Promise.reject(err) })
-    for (const status of [401, 429, 400, 500, 503]) {
-      for (let i = 0; i < 300; i++) {
-        const r = await engine(failWith(new ProviderError('err', status)), {}, budget).ask({ ...ask, userId: `u${i}`, channelId: `c${i}`, question: 'q' })
+    const used = async (err: ProviderError, times = 1) => {
+      const budget = new Budget({ dailyTokens: 1_000_000, dailyCostUsd: 0, inputUsdPerMTok: 0, outputUsdPerMTok: 0 })
+      for (let i = 0; i < times; i++) {
+        const r = await engine(failWith(err), {}, budget).ask({ ...ask, userId: `u${i}`, channelId: `c${i}`, question: 'q' })
         assert.equal(r.kind === 'refused' && r.reason, 'provider')
       }
+      return budget
     }
-    assert.deepEqual([budget.snapshot().inputTokens, budget.snapshot().outputTokens], [0, 0])
-    const ok = await engine(fakeProvider([{ stop: 'end', text: 'hi' }]), {}, budget).ask({ ...ask, question: 'q' })
+    for (const status of unbilled) {
+      const b = await used(new ProviderError('err', status))
+      assert.deepEqual([b.snapshot().inputTokens, b.snapshot().outputTokens], [0, 0], `status ${status}`)
+    }
+    for (const status of billed) {
+      const b = await used(new ProviderError('err', status))
+      assert.equal(b.snapshot().outputTokens, settings.maxOutputTokens, `status ${String(status)}`)
+    }
+    // 1500 failed questions with a revoked key leave the day's budget untouched.
+    const many = await used(new ProviderError('the AI provider refused the API key', 401), 1500)
+    assert.equal(many.hasRoom(), true)
+    assert.equal(many.snapshot().outputTokens, 0)
+    const ok = await engine(fakeProvider([{ stop: 'end', text: 'hi' }]), {}, many).ask({ ...ask, question: 'q' })
     assert.equal(ok.kind, 'answer')
+  })
 
-    await engine(failWith(new ProviderError('the AI provider timed out', undefined, true)), {}, budget).ask({ ...ask, question: 'q' })
-    assert.equal(budget.snapshot().outputTokens >= settings.maxOutputTokens, true)
+  it('books the usage a failed response reports, whatever its status', async () => {
+    const usage = { inputTokens: 700, outputTokens: 40 }
+    const b = new Budget({ dailyTokens: 1_000_000, dailyCostUsd: 0, inputUsdPerMTok: 0, outputUsdPerMTok: 0 })
+    const failing: Provider = { name: 'x', model: 'm', chat: () => Promise.reject(new ProviderError('overloaded', 529, true, undefined, usage)) }
+    await engine(failing, {}, b).ask({ ...ask, question: 'q' })
+    assert.deepEqual([b.snapshot().inputTokens, b.snapshot().outputTokens], [700, 40])
   })
 
   it('passes the provider timeout as an abort signal', async () => {
