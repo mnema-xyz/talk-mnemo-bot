@@ -8,6 +8,7 @@ import { Engine } from '../src/engine/engine.ts'
 import { Budget, RateLimiter } from '../src/engine/limits.ts'
 import { silentLogger } from '../src/log.ts'
 import { fakeProvider } from '../src/providers/fake.ts'
+import { ProviderError, type Provider } from '../src/providers/types.ts'
 import { BUILTIN_TOOLS } from '../src/tools/index.ts'
 
 interface Sent {
@@ -25,7 +26,7 @@ const SETTINGS: BotSettings = {
   thread: { maxTurns: 12, maxChars: 12000, ttlMs: 3600_000 },
 }
 
-function setup(over: Partial<BotSettings> = {}, budget = new Budget({ dailyTokens: 0, dailyCostUsd: 0, inputUsdPerMTok: 0, outputUsdPerMTok: 0 })) {
+function setup(over: Partial<BotSettings> = {}, budget = new Budget({ dailyTokens: 0, dailyCostUsd: 0, inputUsdPerMTok: 0, outputUsdPerMTok: 0 }), provider: Provider = fakeProvider()) {
   const events = new EventEmitter()
   const registered: string[][] = []
   const posted: Sent[] = []
@@ -40,7 +41,7 @@ function setup(over: Partial<BotSettings> = {}, budget = new Budget({ dailyToken
     rest: { addReaction: () => Promise.resolve(), removeReaction: () => Promise.resolve(), createMessage: (_c: string, body: Sent) => Promise.resolve(void posted.push(body)) },
   }) as unknown as Client
   const engine = new Engine({
-    provider: fakeProvider(),
+    provider,
     tools: BUILTIN_TOOLS,
     settings: {
       persona: 'You are Mnemo.',
@@ -287,7 +288,7 @@ describe('regeneration limit: forged ids, double clicks and the budget', () => {
     await Promise.all([t.run(a.i), t.run(b.i)])
     const answered = [a, b].filter((x) => x.sent.some((m) => m.content?.startsWith('You asked')))
     assert.equal(answered.length, 1)
-    assert.match([a, b].find((x) => !answered.includes(x))?.sent[0]?.content ?? '', /too old/)
+    assert.match([a, b].find((x) => !answered.includes(x))?.sent[0]?.content ?? '', /already being regenerated/)
   })
 
   it('refuses a regeneration once the daily budget is used up, with no buttons', async () => {
@@ -301,6 +302,29 @@ describe('regeneration limit: forged ids, double clicks and the budget', () => {
     await t.run(again.i)
     assert.match(again.sent.at(-1)?.content ?? '', /budget/)
     assert.equal(again.sent.at(-1)?.components, undefined)
+  })
+
+  it('keeps the original answer and its Regenerate button when the regeneration fails', async () => {
+    let calls = 0
+    const inner = fakeProvider()
+    const flaky: Provider = {
+      name: 'flaky',
+      model: 'm',
+      chat: (req) => (++calls === 2 ? Promise.reject(new ProviderError('the AI provider timed out', undefined, true)) : inner.chat(req)),
+    }
+    const t = setup({}, undefined, flaky)
+    const first = await ask(t)
+    assert.ok(first.regen)
+    const failed = fake({ customId: first.regen ?? '' }, 'u1')
+    await t.run(failed.i)
+    assert.match(failed.sent.at(-1)?.content ?? '', /timed out/)
+    // The old message was not stripped of its buttons, and no buttons on the refusal.
+    assert.equal(failed.sent.some((m) => m.components !== undefined && m.components.length === 0), false)
+    assert.equal(failed.sent.at(-1)?.components, undefined)
+    // The record is still there: a second click regenerates.
+    const again = fake({ customId: first.regen ?? '' }, 'u1')
+    await t.run(again.i)
+    assert.ok(again.sent.some((m) => m.content?.startsWith('You asked')))
   })
 })
 

@@ -120,20 +120,33 @@ export class Interactions {
       return this.privately(i, 'This answer was regenerated as often as allowed. Ask a new question or a follow-up.')
     }
     if (await this.refusedPrivately(i)) return
-    // Claimed with no await between check and delete, so a double click
-    // regenerates once.
+    // Claimed with no await between check and claim, so a double click
+    // regenerates once. The record and the buttons stay until the new answer
+    // exists: a refused or failed regeneration leaves the original usable.
     if (!this.c.answers.has(answerId)) return this.privately(i, TOO_OLD)
-    this.c.answers.delete(answerId)
-    await i.deferUpdate()
-    // The old answer stays readable; its buttons go, the new answer gets them.
-    await i.editReply({ components: [] }).catch(() => undefined)
-    if (rec.threadId) return this.regenerateInThread(i, rec, rec.threadId)
-    await this.answer(i, { question: rec.question, history: rec.history, ephemeral: rec.ephemeral, first: 'followup', regenerations: rec.regenerations + 1, askerId: rec.askerId })
+    if (this.regenerating.has(answerId)) return this.privately(i, 'This answer is already being regenerated.')
+    this.regenerating.add(answerId)
+    try {
+      await i.deferUpdate()
+      // The old answer stays readable; once the new answer exists its buttons
+      // go and the new answer gets them.
+      const retire = async (): Promise<void> => {
+        this.c.answers.delete(answerId)
+        await i.editReply({ components: [] }).catch(() => undefined)
+      }
+      if (rec.threadId) await this.regenerateInThread(i, rec, rec.threadId, retire)
+      else await this.answer(i, { question: rec.question, history: rec.history, ephemeral: rec.ephemeral, first: 'followup', regenerations: rec.regenerations + 1, askerId: rec.askerId }, retire)
+    } finally {
+      this.regenerating.delete(answerId)
+    }
   }
+
+  /** Answers being regenerated right now. */
+  private readonly regenerating = new Set<string>()
 
   /** A thread answer is regenerated into the thread, and the thread's memory
    * keeps the new answer instead of the old one. */
-  private regenerateInThread(i: Interaction, rec: AnswerRecord, threadId: string): Promise<void> {
+  private regenerateInThread(i: Interaction, rec: AnswerRecord, threadId: string, retire: () => Promise<void>): Promise<void> {
     return this.c.serial(threadId, async () => {
       const result = await this.c.engine.ask({
         question: rec.question,
@@ -143,6 +156,7 @@ export class Interactions {
         askerName: i.user.display_name,
         admitted: true,
       })
+      if (result.kind === 'answer') await retire()
       const regenerations = rec.regenerations + 1
       const newId = this.c.answers.remember(result, { ...rec, ephemeral: false, regenerations })
       await post(this.c.client, rec.channelId, result.text, newId ? this.c.answers.buttons(newId, false, regenerations) : undefined, { parent_id: threadId })
@@ -167,7 +181,7 @@ export class Interactions {
 
   /** Answers through the interaction: the first part as the reply (or a
    * follow-up), the rest as follow-ups, the buttons under the last part. */
-  private async answer(i: Interaction, q: InteractionQuestion): Promise<void> {
+  private async answer(i: Interaction, q: InteractionQuestion, onAnswered?: () => Promise<void>): Promise<void> {
     const result = await this.c.engine.ask({
       question: q.question,
       history: q.history,
@@ -176,6 +190,7 @@ export class Interactions {
       askerName: i.user.display_name || i.user.username,
       admitted: true,
     })
+    if (result.kind === 'answer') await onAnswered?.()
     const answerId = this.c.answers.remember(result, {
       question: q.question,
       history: q.history,
