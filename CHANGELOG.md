@@ -8,6 +8,13 @@ written by release-please from the commit titles. Container images:
 Mnemo is licensed under the MIT License from the release after 0.1.3. Earlier
 releases (up to and including 0.1.3) stay AGPL-3.0-only.
 
+## [0.1.26](https://github.com/mnema-xyz/talk-mnemo-bot/compare/v0.1.25...v0.1.26) (2026-12-22)
+
+
+### Bug Fixes
+
+* **engine:** make splitMessage always terminate on a fence followed by a long token ([#80](https://github.com/mnema-xyz/talk-mnemo-bot/issues/80)) ([240348d](https://github.com/mnema-xyz/talk-mnemo-bot/commit/240348de93b82ac15a23cb44a303bd5145290362))
+
 ## [0.1.25](https://github.com/mnema-xyz/talk-mnemo-bot/compare/v0.1.24...v0.1.25) (2026-12-18)
 
 
