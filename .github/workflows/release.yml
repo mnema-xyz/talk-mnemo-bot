@@ -78,7 +78,10 @@ jobs:
             echo "::error::not a release-please branch"
             exit 1
           fi
-          gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+          if ! gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"; then
+            echo "::error::ci.yml could not be run on $BRANCH. The release branch has no workflow_dispatch trigger in its ci.yml yet: rebuild it from main first (close the release pull request and let release-please open it again, or delete the branch and rerun the release workflow), then run ci.yml on it. Until then the release pull request has no checks."
+            exit 1
+          fi
 
   # Runs dependency code (eslint, tsc, the test runner): no packages, no
   # id-token, so nothing here can sign or push.
