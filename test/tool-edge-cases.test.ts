@@ -35,6 +35,12 @@ describe('math', () => {
     assert.equal(calc('round(1e-7, 3)'), '0')
     assert.equal(calc('round(123456789012345678)'), '1.23456789012e+17')
   })
+  it('rounds to many digits without turning into NaN or losing the fraction', () => {
+    assert.equal(calc('round(12345678, 15)'), '12345678')
+    assert.equal(calc('round(1e10, 15)'), '10000000000')
+    assert.equal(evaluate('round(4503599627370495.5, 1)'), 4503599627370495.5)
+    assert.equal(evaluate('round(0.1234567890123456, 15)'), 0.123456789012346)
+  })
   it('never hangs or throws anything but MathError on random member input (fuzz)', () => {
     const alphabet = '0123456789+-*/^()!%., _eEpiPImodsqrtlnabcxX×÷−·\t'
     let seed = 20261222
@@ -139,6 +145,19 @@ describe('getJson', () => {
     await assert.rejects(getJson(ctx(new Response('<html>', { status: 200 })), 'https://api.example/x'), /did not send JSON/)
     await assert.rejects(getJson(ctx(new Response(JSON.stringify({ a: 'x'.repeat(2_100_000) }))), 'https://api.example/x'), /too large/)
     assert.deepEqual(await getJson(ctx(new Response('{"a":1}')), 'https://api.example/x'), { a: 1 })
+    // The size is checked while reading: a body that never ends is cut off, not read whole.
+    let pulled = 0
+    const endless = new Response(
+      new ReadableStream<Uint8Array>({
+        pull(c) {
+          pulled += 100_000
+          c.enqueue(new Uint8Array(100_000).fill(0x61))
+        },
+      }),
+    )
+    await assert.rejects(getJson(ctx(endless), 'https://api.example/x'), /too large/)
+    assert.ok(pulled < 5_000_000, `read ${pulled} bytes before giving up`)
+    await assert.rejects(getJson(ctx(new Response('{}', { headers: { 'content-length': '9000000' } })), 'https://api.example/x'), /too large/)
   })
 })
 
@@ -166,7 +185,29 @@ describe('text attachments', () => {
   })
 })
 
+describe('text file decoding, odd inputs', () => {
+  it('does not throw on a UTF-16BE file with an odd byte count, and never returns a lone surrogate', () => {
+    assert.equal(decodeText(Buffer.from([0xfe, 0xff, 0x00, 0x41, 0x00])), 'A')
+    assert.equal(hasLoneSurrogate(decodeText(Buffer.from([0xff, 0xfe, 0x3d, 0xd8])) ?? ''), false)
+    assert.equal(hasLoneSurrogate(decodeText(Buffer.from([0xfe, 0xff, 0xd8, 0x3d, 0x00, 0x41])) ?? ''), false)
+  })
+  it('refuses UTF-32, which has no reader here, instead of sending NULs', () => {
+    assert.equal(decodeText(Buffer.from([0xff, 0xfe, 0x00, 0x00, 0x41, 0x00, 0x00, 0x00])), undefined)
+    assert.equal(decodeText(Buffer.from([0x00, 0x00, 0xfe, 0xff, 0x00, 0x00, 0x00, 0x41])), undefined)
+  })
+})
+
 describe('images', () => {
+  it('keeps the detail of a wide, rotated photo: the box is the same for both orientations', async () => {
+    const pano = await sharp({ create: { width: 9000, height: 1500, channels: 3, background: '#0f0' } })
+      .withMetadata({ orientation: 6 })
+      .jpeg()
+      .toBuffer()
+    const meta = await sharp(Buffer.from((await processImage(pano, 'image/jpeg')).data, 'base64')).metadata()
+    assert.equal(meta.height, 2048)
+    assert.equal(meta.width, 341)
+  })
+
   it('applies the EXIF orientation, so a phone photo is not sent sideways', async () => {
     const wide = await sharp({ create: { width: 40, height: 20, channels: 3, background: '#f00' } })
       .withMetadata({ orientation: 6 })

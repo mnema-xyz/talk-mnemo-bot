@@ -254,7 +254,11 @@ function roundTo(x: number, digits: number): number {
   // is 100.49999999999999 and would round to 1 instead of 1.01. Halves go away
   // from zero, so round(-2.5) = -3 like round(2.5) = 3 (Math.round gives -2).
   const [mantissa = '0', exponent = '0'] = Math.abs(x).toExponential().split('e')
-  const shifted = Math.round(Number(`${mantissa}e${Number(exponent) + digits}`))
+  const scaled = Number(`${mantissa}e${Number(exponent) + digits}`)
+  // Beyond 2^53 the shifted value has no fraction left to round (and its text
+  // would be in exponent form): x already has fewer than `digits` decimals.
+  if (!(scaled < 2 ** 53)) return x
+  const shifted = Math.round(scaled)
   const back = Number(`${shifted}e-${digits}`)
   return x < 0 ? -back : back
 }

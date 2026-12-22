@@ -37,7 +37,7 @@ export function splitMessage(text: string, limit = MESSAGE_LIMIT, maxParts = 4):
     }
     if (chunk.trim().length === 0) {
       // A single token longer than the limit: cut it hard.
-      cut = budget
+      cut = pairSafe(rest, budget)
       chunk = rest.slice(0, cut)
     }
     parts.push(chunk)
@@ -63,7 +63,14 @@ function bestCut(s: string, max: number): number {
     const at = window.lastIndexOf(sep)
     if (at >= min) return at + sep.length
   }
-  return max
+  return pairSafe(s, max)
+}
+
+/** `at`, or one less when it would fall between the two halves of an emoji. */
+function pairSafe(s: string, at: number): number {
+  const before = s.charCodeAt(at - 1)
+  const after = s.charCodeAt(at)
+  return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff ? at - 1 : at
 }
 
 /** The language of a fenced code block left open in `s`, or null. */

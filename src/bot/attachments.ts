@@ -132,8 +132,11 @@ export async function processImage(
   s = s.rotate()
   if (needsResize) {
     s = s.resize({
-      width: Math.min(width || 2048, 2048),
-      height: Math.min(height || 2048, 2048),
+      // The same box for both orientations: the EXIF rotation above turns a
+      // 9000x1500 photo into 1500x9000, and a box built from the stored
+      // size would then squeeze it. withoutEnlargement keeps small sides.
+      width: 2048,
+      height: 2048,
       fit: 'inside',
       withoutEnlargement: true,
     })
