@@ -6,13 +6,20 @@
 /** Mnema Talk's message limit, in characters. */
 export const MESSAGE_LIMIT = 4000
 
+// Only a short, word-like info string is carried over a cut; anything else
+// (for example a long token glued to the fence) is reopened as a bare fence.
+const LANGUAGE = /^[\w+#.-]{0,20}$/
+
 const SHORTENED = '\n\n-# (answer shortened)'
 
 export function splitMessage(text: string, limit = MESSAGE_LIMIT, maxParts = 4): string[] {
   const parts: string[] = []
   let rest = text.trim()
   let reopen = ''
-  while (rest.length > 0) {
+  // `rest` always shrinks by at least half a budget minus the (bounded) reopen
+  // header per round, and the loop stops once more than maxParts parts exist,
+  // so a hostile answer cannot spin or grow `parts` without bound.
+  while (rest.length > 0 && parts.length <= maxParts) {
     rest = reopen + rest
     reopen = ''
     if (rest.length <= limit) {
@@ -26,7 +33,7 @@ export function splitMessage(text: string, limit = MESSAGE_LIMIT, maxParts = 4):
     const fence = openFence(chunk)
     if (fence !== null) {
       chunk += '\n```'
-      reopen = `\`\`\`${fence}\n`
+      reopen = `\`\`\`${LANGUAGE.test(fence) ? fence : ''}\n`
     }
     if (chunk.trim().length === 0) {
       // A single token longer than the limit: cut it hard.
