@@ -8,6 +8,16 @@ written by release-please from the commit titles. Container images:
 Mnemo is licensed under the MIT License from the release after 0.1.3. Earlier
 releases (up to and including 0.1.3) stay AGPL-3.0-only.
 
+## [0.1.27](https://github.com/mnema-xyz/talk-mnemo-bot/compare/v0.1.26...v0.1.27) (2026-12-22)
+
+
+### Bug Fixes
+
+* **deps:** bump the npm group across 1 directory with 5 updates ([#79](https://github.com/mnema-xyz/talk-mnemo-bot/issues/79)) ([93c3d7f](https://github.com/mnema-xyz/talk-mnemo-bot/commit/93c3d7f2464723a9c989dc579df9989f52450f7d))
+* **deps:** use @mnema-xyz/bot-sdk 3.6.5; failed provider calls book nothing for 4xx except 408 and for 500, 502, 503, 529, the worst case for 408, 504, 522, 524 and timeouts ([#86](https://github.com/mnema-xyz/talk-mnemo-bot/issues/86)) ([0d9dcf3](https://github.com/mnema-xyz/talk-mnemo-bot/commit/0d9dcf331627c8d68a7d72dbcfd609c38b373cb6))
+* HTTP errors book no budget, drain on shutdown, keep the answer on a failed regenerate (SS-10, SS-11, SS-12) ([#81](https://github.com/mnema-xyz/talk-mnemo-bot/issues/81)) ([2c5ce2a](https://github.com/mnema-xyz/talk-mnemo-bot/commit/2c5ce2a49d0a1a717c1479d18f87b3d06b7f5025))
+* **tools:** tool and attachment edge cases (SM2-01..10) and no emoji split by a hard cut (CL-02) ([#85](https://github.com/mnema-xyz/talk-mnemo-bot/issues/85)) ([14f7ef8](https://github.com/mnema-xyz/talk-mnemo-bot/commit/14f7ef8256dd8ad3edee88f7fabef875fda2873c))
+
 ## [0.1.26](https://github.com/mnema-xyz/talk-mnemo-bot/compare/v0.1.25...v0.1.26) (2026-12-22)
 
 
