@@ -44,3 +44,29 @@ describe('splitMessage', () => {
     assert.ok(parts.every((p) => p.length <= MESSAGE_LIMIT))
   })
 })
+
+describe('splitMessage termination', () => {
+  const check = (text: string): string[] => {
+    const parts = splitMessage(text)
+    assert.ok((parts.length >= 1 || text.trim() === '') && parts.length <= 4, `parts ${parts.length}`)
+    for (const p of parts) assert.ok(p.length <= MESSAGE_LIMIT, `part of ${p.length}`)
+    return parts
+  }
+
+  it('returns for a fence followed by one long token (no newline)', () => {
+    check('```' + 'y'.repeat(5000))
+    check('```' + 'y'.repeat(20000))
+    check('```' + 'y'.repeat(3990) + '\n' + 'z'.repeat(9000))
+  })
+
+  it('terminates and stays within limits on random fence/token mixes', () => {
+    let seed = 7
+    const rnd = (): number => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff
+    const atoms = ['word ', 'a.', '\n', '\n\n', '```js\n', '```\n', '```', 'x'.repeat(50), 'y'.repeat(5000), '😀', ' ', '`code` ', '```py\nprint(1)\n```\n']
+    for (let i = 0; i < 3000; i++) {
+      let text = ''
+      for (let k = 0, n = Math.floor(rnd() * 60); k < n; k++) text += atoms[Math.floor(rnd() * atoms.length)] ?? ''
+      check(text)
+    }
+  })
+})
