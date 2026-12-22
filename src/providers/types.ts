@@ -97,12 +97,15 @@ export class ProviderError extends Error {
   readonly status: number | undefined
   readonly retryable: boolean
   readonly detail: string | undefined
-  constructor(message: string, status?: number, retryable = false, detail?: string) {
+  /** What the failed response itself reported as used, if it did. */
+  readonly usage: Usage | undefined
+  constructor(message: string, status?: number, retryable = false, detail?: string, usage?: Usage) {
     super(message)
     this.name = 'ProviderError'
     this.status = status
     this.retryable = retryable
     this.detail = detail
+    this.usage = usage
   }
 }
 
