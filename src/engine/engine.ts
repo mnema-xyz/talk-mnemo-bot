@@ -177,9 +177,11 @@ export class Engine {
         signal: AbortSignal.timeout(s.providerTimeoutMs),
       })
     } catch (err) {
-      // A failed or timed-out call reports no usage, but the provider may
-      // have worked on it (and bill it): count the worst case.
-      reservation.settle(worstCase)
+      // An HTTP error status (bad key, 429, 4xx, 5xx) means the provider
+      // refused or did not finish the call: nothing is billed. A timeout or
+      // dropped connection reports no usage, but the provider may have worked
+      // on it (and bill it): count the worst case.
+      reservation.settle(err instanceof ProviderError && err.status !== undefined && err.status >= 400 ? { inputTokens: 0, outputTokens: 0 } : worstCase)
       return this.providerRefusal(err)
     }
     addUsage(conv.usage, res.usage)
