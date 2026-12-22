@@ -131,6 +131,9 @@ async function shutdown(signal: string): Promise<void> {
   const force = setTimeout(() => process.exit(1), 10_000)
   force.unref()
   try {
+    // Let answers in flight finish and post (the force exit above is the cap).
+    const left = await bot.drain(8_000)
+    if (left > 0) log.warn('shutdown_abandoned', { in_flight: left })
     await client.close()
   } catch (err) {
     log.warn('close_failed', { error: err })

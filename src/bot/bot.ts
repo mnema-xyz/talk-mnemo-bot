@@ -81,15 +81,48 @@ export class MnemoBot {
       void this.afterReady()
     })
     client.on('messageCreate', (m) => {
-      void this.onMessage(m).catch((err: unknown) => {
-        this.log.error('message_failed', { error: err })
-      })
+      if (this.draining) return
+      this.track(
+        this.onMessage(m).catch((err: unknown) => {
+          this.log.error('message_failed', { error: err })
+        }),
+      )
     })
     client.on('interactionCreate', (i) => {
-      void this.interactions.handle(i).catch((err: unknown) => {
-        this.log.error('interaction_failed', { error: err })
-      })
+      if (this.draining) return
+      this.track(
+        this.interactions.handle(i).catch((err: unknown) => {
+          this.log.error('interaction_failed', { error: err })
+        }),
+      )
     })
+  }
+
+  /** Handlers still running (a provider call can take a minute). */
+  private readonly inFlight = new Set<Promise<void>>()
+  private draining = false
+
+  private track(p: Promise<void>): void {
+    this.inFlight.add(p)
+    void p.finally(() => this.inFlight.delete(p))
+  }
+
+  /**
+   * Stops taking new events, then waits for the answers in flight (they post
+   * their reply and settle their budget reservation), for at most `capMs`.
+   * Returns how many were still running when it gave up.
+   */
+  async drain(capMs: number): Promise<number> {
+    this.draining = true
+    if (this.inFlight.size === 0) return 0
+    const all = Promise.allSettled([...this.inFlight])
+    let timer: NodeJS.Timeout | undefined
+    const cap = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, capMs)
+    })
+    await Promise.race([all, cap])
+    clearTimeout(timer)
+    return this.inFlight.size
   }
 
   private async afterReady(): Promise<void> {
