@@ -5,6 +5,18 @@ on:
     branches: [main]
     tags: ['v*']
   pull_request:
+  # Started by release.yml on the release-please branch. The pull request that
+  # release-please opens with GITHUB_TOKEN gets no usable pull_request run (it
+  # is held for approval and ends red without jobs). GitHub documents that
+  # events caused by GITHUB_TOKEN start no workflow runs, except
+  # workflow_dispatch and repository_dispatch:
+  # https://docs.github.com/en/actions/concepts/security/github_token
+  # So release.yml dispatches this workflow on the branch, with no extra
+  # credential. The run belongs to the branch (its own cache scope) and its
+  # checks show on the pull request's head commit. The pull_request run of that
+  # branch is not hidden: held for approval it shows as missing or red, never
+  # as skipped jobs that look green.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -51,7 +63,11 @@ jobs:
           set -euo pipefail
           gitleaks="$RUNNER_TEMP/gitleaks"
           "$gitleaks" dir --no-banner --redact --exit-code 1 .
-          if [ "$EVENT" = pull_request ]; then
+          if [ "$EVENT" = workflow_dispatch ]; then
+            # Run on a branch by hand or by release.yml: what it adds to main.
+            git fetch --quiet origin main
+            range="origin/main..HEAD"
+          elif [ "$EVENT" = pull_request ]; then
             range="$PR_BASE..$PR_HEAD"
           elif [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != 0000000000000000000000000000000000000000 ]; then
             range="$PUSH_BEFORE..$GITHUB_SHA"
