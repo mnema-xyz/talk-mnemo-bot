@@ -1,6 +1,7 @@
 // A short summary of a Wikipedia article (search, then the page summary),
 // through Wikimedia's public REST API. No key.
 import { z } from 'zod'
+import { safeSlice } from '../text.ts'
 import { defineTool, getJson, ToolError } from './types.ts'
 
 const MAX_EXTRACT = 1500
@@ -11,7 +12,7 @@ const Search = z.object({
 
 const Summary = z.object({
   title: z.string(),
-  description: z.string().optional(),
+  description: z.string().nullish().transform((v) => v ?? undefined),
   extract: z.string().optional(),
   type: z.string().optional(),
   content_urls: z.object({ desktop: z.object({ page: z.string() }) }).optional(),
@@ -45,7 +46,7 @@ export const wikipedia = defineTool({
     return JSON.stringify({
       title: s.title,
       description: s.description,
-      summary: extract.length > MAX_EXTRACT ? `${extract.slice(0, MAX_EXTRACT)}…` : extract,
+      summary: extract.length > MAX_EXTRACT ? `${safeSlice(extract, MAX_EXTRACT)}…` : extract,
       disambiguation: s.type === 'disambiguation' ? true : undefined,
       url: s.content_urls?.desktop.page ?? `${base}/wiki/${encodeURIComponent(first.key)}`,
       other_matches: search.success ? search.data.pages.slice(1).map((p) => p.title) : [],

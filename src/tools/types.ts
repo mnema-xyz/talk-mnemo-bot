@@ -36,9 +36,50 @@ export function defineTool<S extends z.ZodType>(t: Tool<S>): Tool<S> {
   return t
 }
 
+/** A tool answer is read up to this many bytes. */
+const MAX_BODY_BYTES = 2_000_000
+
 /** Fetches JSON and turns HTTP failures into a ToolError. */
 export async function getJson(ctx: ToolContext, url: string, init?: RequestInit): Promise<unknown> {
   const res = await ctx.fetch(url, init)
-  if (!res.ok) throw new ToolError(`${new URL(url).host} answered ${res.status}`)
-  return await res.json()
+  const host = new URL(url).host
+  if (res.status === 429) throw new ToolError(`${host} is rate limiting requests or its quota is used up; try again later`)
+  if (!res.ok) throw new ToolError(`${host} answered ${res.status}`)
+  const text = await readCapped(res, MAX_BODY_BYTES)
+  if (text === undefined) throw new ToolError(`${host} sent an answer that is too large`)
+  try {
+    return JSON.parse(text) as unknown
+  } catch {
+    throw new ToolError(`${host} did not send JSON`)
+  }
+}
+
+/** The body as text, or undefined when it is longer than `max` bytes. The size
+ * is checked while reading, so a huge or endless answer is cut off, not held. */
+async function readCapped(res: Response, max: number): Promise<string | undefined> {
+  const declared = Number(res.headers.get('content-length'))
+  if (Number.isFinite(declared) && declared > max) {
+    await res.body?.cancel().catch(() => undefined)
+    return undefined
+  }
+  if (!res.body) return await res.text()
+  const reader: ReadableStreamDefaultReader<Uint8Array> = res.body.getReader()
+  const decoder = new TextDecoder()
+  let text = ''
+  let total = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      total += value.byteLength
+      if (total > max) {
+        await reader.cancel().catch(() => undefined)
+        return undefined
+      }
+      text += decoder.decode(value, { stream: true })
+    }
+  } finally {
+    reader.releaseLock()
+  }
+  return text + decoder.decode()
 }

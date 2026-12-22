@@ -45,6 +45,18 @@ describe('splitMessage', () => {
   })
 })
 
+describe('splitMessage hard cuts', () => {
+  it('never cuts an emoji in half', () => {
+    const lone = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/
+    for (let pad = 0; pad < 4; pad++) {
+      const parts = splitMessage('a'.repeat(3995 + pad) + '😀'.repeat(400))
+      for (const p of parts) assert.equal(lone.test(p), false, `lone surrogate in a part of ${p.length}`)
+    }
+    for (const p of splitMessage('😀'.repeat(3000))) assert.equal(lone.test(p), false)
+    for (const p of splitMessage('```' + '😀'.repeat(3000))) assert.equal(lone.test(p), false)
+  })
+})
+
 describe('splitMessage termination', () => {
   const check = (text: string): string[] => {
     const parts = splitMessage(text)
