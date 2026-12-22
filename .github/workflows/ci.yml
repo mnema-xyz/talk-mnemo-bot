@@ -5,6 +5,16 @@ on:
     branches: [main]
     tags: ['v*']
   pull_request:
+  # Started by release.yml on the release-please branch. The pull request that
+  # release-please opens with GITHUB_TOKEN gets no usable pull_request run (it
+  # is held for approval and ends red without jobs). GitHub documents that
+  # events caused by GITHUB_TOKEN start no workflow runs, except
+  # workflow_dispatch and repository_dispatch:
+  # https://docs.github.com/en/actions/concepts/security/github_token
+  # So release.yml dispatches this workflow on the branch, with no extra
+  # credential. The run belongs to the branch (its own cache scope) and its
+  # checks show on the pull request's head commit.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,12 +24,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The pull_request run of the release-please branch is skipped (the
+  # dispatched run replaces it), and only for the genuine one: same repository
+  # and opened by github-actions[bot]. A fork pull request that merely names
+  # its branch the same still gets every check.
+
   # Secret scan: the whole tree, and every commit the pull request or push
   # adds. The history before that is not rescanned here: it holds one
   # placeholder key in a unit test (commit 69d92e0, "sk-test-0123..."), never
   # a real one, which a history rewrite removes; no allowlist hides it.
   secret-scan:
     name: secret scan (gitleaks)
+    if: github.event_name != 'pull_request' || !(github.head_ref == 'release-please--branches--main--components--mnemo' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'github-actions[bot]')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -51,7 +67,11 @@ jobs:
           set -euo pipefail
           gitleaks="$RUNNER_TEMP/gitleaks"
           "$gitleaks" dir --no-banner --redact --exit-code 1 .
-          if [ "$EVENT" = pull_request ]; then
+          if [ "$EVENT" = workflow_dispatch ]; then
+            # Run on a branch by hand or by release.yml: what it adds to main.
+            git fetch --quiet origin main
+            range="origin/main..HEAD"
+          elif [ "$EVENT" = pull_request ]; then
             range="$PR_BASE..$PR_HEAD"
           elif [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != 0000000000000000000000000000000000000000 ]; then
             range="$PUSH_BEFORE..$GITHUB_SHA"
@@ -65,7 +85,7 @@ jobs:
   # licenses that do not fit the MIT project are refused.
   dependency-review:
     name: dependency review
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && !(github.head_ref == 'release-please--branches--main--components--mnemo' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'github-actions[bot]')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -79,6 +99,7 @@ jobs:
 
   check:
     name: lint, typecheck, test
+    if: github.event_name != 'pull_request' || !(github.head_ref == 'release-please--branches--main--components--mnemo' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'github-actions[bot]')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -103,6 +124,7 @@ jobs:
 
   docker:
     name: docker build
+    if: github.event_name != 'pull_request' || !(github.head_ref == 'release-please--branches--main--components--mnemo' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'github-actions[bot]')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -136,6 +158,7 @@ jobs:
 
   docker-arm64:
     name: docker build (arm64)
+    if: github.event_name != 'pull_request' || !(github.head_ref == 'release-please--branches--main--components--mnemo' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'github-actions[bot]')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
