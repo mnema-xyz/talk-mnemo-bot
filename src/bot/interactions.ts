@@ -103,7 +103,10 @@ export class Interactions {
   private async onFollowUpSubmit(i: Interaction, answerId: string): Promise<void> {
     const rec = this.c.answers.get(answerId)
     const question = i.fields.get('question') ?? ''
-    const ephemeral = rec?.ephemeral ?? false
+    // The button works for everyone who sees the answer, also where they may
+    // not write: they get theirs privately. Without the record (a restart
+    // while the form was open) nobody knows whether the answer was private.
+    const ephemeral = (rec?.ephemeral ?? true) || !i.hasPermission(Permissions.SendMessages)
     if (await this.refusedPrivately(i)) return
     await i.deferReply({ ephemeral })
     const history = rec ? boundHistory([...rec.history, { role: 'user', text: rec.question }, { role: 'assistant', text: rec.answer }], this.c.s.thread) : []

@@ -194,7 +194,7 @@ the template follows the `0.1` tag, which carries the patch releases (read the
 | `/ask question:… [private:true]` | Answers in the channel, or only to you with `private` |
 | **Regenerate** | Writes a new answer to the same question. Only the person who asked, or an admin (server administrator or `MNEMO_ADMIN_USER_IDS`), can use it, at most `MNEMO_MAX_REGENERATIONS` times per answer (default 2; `0` removes the button). Every regeneration counts against the daily budget and the rate limits. The old answer stays but loses its buttons, and the button disappears from the last answer once the limit is reached. An answer about an attachment has no Regenerate: Mnemo does not keep the file, so ask again with it |
 | `/details` (admins only) | Shows you privately which tools were used with which input, which model answered, the tokens used and what was sent to the provider, for the last public answer in the channel. Answers to `/ask private:true` are never shown |
-| **Follow up** (under `/ask` answers) | Opens a small form for a follow-up question, which is answered with the earlier question and answer as context |
+| **Follow up** (under `/ask` answers) | Opens a small form for a follow-up question, which is answered with the earlier question and answer as context. The answer is private if the first one was, if the member may not write in the channel, or if Mnemo restarted while the form was open |
 | Mention or reply with an attachment | Prompts for consent first, then answers questions about the image or file |
 
 **Details are an admin matter.** `/details` is restricted to administrators by
