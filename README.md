@@ -483,7 +483,10 @@ nothing else.
 **Kept by Mnemo**, in memory only: the bounded thread conversations (for
 `MNEMO_THREAD_TTL_HOURS`, at most 1000 threads; beyond that the quietest
 thread is forgotten and Mnemo stops answering there without a mention) and what the buttons need (for 24 hours, at most
-2000 answers). A restart forgets them. On disk there is only the day's token
+2000 answers). A restart forgets them. When a message is deleted or edited
+while Mnemo is connected, Mnemo forgets that question and its answer, or the
+whole thread if it cannot tell which one it was; what the provider already
+received stays there. On disk there is only the day's token
 count (`budget.json` in `MNEMO_DATA_DIR`), without any content.
 
 **Logs** hold events, counts, model and tool names, and attachment sizes and MIME

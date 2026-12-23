@@ -19,18 +19,22 @@ export function whereFor(m: Message, threadId: string | undefined): Where {
   return threadId ? { parent_id: threadId } : { message_reference: { message_id: m.id } }
 }
 
-/** Posts text in as many messages as it needs; the buttons go under the last. */
-export async function post(client: Client, channelId: string, text: string, components: Buttons | undefined, where: Where): Promise<void> {
+/** Posts text in as many messages as it needs; the buttons go under the last.
+ * Returns the ids of the messages. */
+export async function post(client: Client, channelId: string, text: string, components: Buttons | undefined, where: Where): Promise<string[]> {
+  const ids: string[] = []
   const parts = splitMessage(text)
   for (const [n, content] of parts.entries()) {
     const last = n === parts.length - 1
-    await client.rest.createMessage(channelId, {
+    const sent = await client.rest.createMessage(channelId, {
       content,
       ...(n === 0 || 'parent_id' in where ? where : {}),
       ...(last && components ? { components } : {}),
       allowed_mentions: NO_PINGS,
     })
+    ids.push(sent.id)
   }
+  return ids
 }
 
 export async function react(client: Client, m: Message, on: boolean): Promise<void> {

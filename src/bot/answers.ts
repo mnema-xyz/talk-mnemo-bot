@@ -14,6 +14,8 @@ export interface AnswerRecord {
   question: string
   answer: string
   history: HistoryTurn[]
+  /** The messages of the question and its answer; none for `/ask`. */
+  messageIds: string[]
   askerId: string
   channelId: string
   /** The thread the answer is in, if any. */
@@ -54,6 +56,10 @@ export class AnswerStore {
 
   delete(id: string): void {
     this.answers.delete(id)
+  }
+
+  forget(test: (r: AnswerRecord) => boolean): void {
+    this.answers.deleteWhere(test)
   }
 
   get size(): number {
