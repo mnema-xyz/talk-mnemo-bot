@@ -8,9 +8,15 @@ import {
   type Attachment,
 } from '@mnema-xyz/bot-sdk'
 import sharp from 'sharp'
+import { Serial } from './chat.ts'
 import { customId } from './delivery.ts'
 
 export { cutText, decodeText, extractPdfText, extractPdfTextBounded, MAX_TEXT_CHARS, TRUNCATED } from './file-text.ts'
+
+// Only the four promised formats are ever decoded. This holds for the whole
+// process and for the bytes themselves, whatever a file's name or type says.
+sharp.block({ operation: ['VipsForeignLoad'] })
+sharp.unblock({ operation: ['VipsForeignLoadPng', 'VipsForeignLoadJpeg', 'VipsForeignLoadWebp', 'VipsForeignLoadNsgif'] })
 
 export type AttachmentType = 'image' | 'pdf' | 'text' | 'unsupported'
 
@@ -31,17 +37,21 @@ const AUDIO_EXTS = new Set(['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac', 'wma'])
 const VIDEO_EXTS = new Set(['mp4', 'webm', 'mov', 'avi', 'mkv', 'm4v', 'wmv'])
 const OFFICE_EXTS = new Set(['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp'])
 const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif'])
+const IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif'])
+const OTHER_IMAGE_EXTS = new Set(['svg', 'svgz', 'heic', 'heif', 'avif', 'tif', 'tiff', 'bmp', 'ico', 'jxl'])
 
 type FileTest = (ext: string, mime: string) => boolean
 
 const hasAny = (mime: string, parts: string[]) => parts.some((p) => mime.includes(p))
-const isImage: FileTest = (ext, mime) => IMAGE_EXTS.has(ext) || mime.startsWith('image/')
+/** One of the four image formats; an image type says more than the name. */
+const isImage: FileTest = (ext, mime) => (mime.startsWith('image/') ? IMAGE_MIMES.has(mime) : IMAGE_EXTS.has(ext))
 const isPdf: FileTest = (ext, mime) => ext === 'pdf' || mime === 'application/pdf'
 const isText: FileTest = (ext, mime) =>
   TEXT_EXTS.has(ext) || mime.startsWith('text/') || mime === 'application/json' || mime === 'application/xml'
 
 /** What an unsupported file is called in the refusal, first match wins. */
 const UNSUPPORTED_KINDS: [string, FileTest][] = [
+  ['image', (ext, mime) => OTHER_IMAGE_EXTS.has(ext) || mime.startsWith('image/')],
   ['zip', (ext, mime) => ARCHIVE_EXTS.has(ext) || hasAny(mime, ['zip', 'tar', 'compressed'])],
   ['audio', (ext, mime) => AUDIO_EXTS.has(ext) || mime.startsWith('audio/')],
   ['video', (ext, mime) => VIDEO_EXTS.has(ext) || mime.startsWith('video/')],
@@ -50,7 +60,7 @@ const UNSUPPORTED_KINDS: [string, FileTest][] = [
 
 /** The lower-case MIME type and file extension of an attachment. */
 function fileParts(att: Attachment): { mime: string; ext: string } {
-  const mime = (att.content_type || att.mime_type || '').toLowerCase()
+  const mime = (att.content_type || att.mime_type || '').toLowerCase().split(';')[0]?.trim() ?? ''
   const name = (att.filename || att.original_filename || '').toLowerCase()
   const ext = name.includes('.') ? name.split('.').pop() ?? '' : ''
   return { mime, ext }
@@ -112,11 +122,57 @@ export async function readStreamWithCap(
 
 /** Images with more pixels than this are not read (about 40 megapixels). */
 const MAX_INPUT_PIXELS = 40_000_000
+/** A JPEG may be stored in passes, and each one costs time over the whole
+ * image. Usual files have about 10. */
+const MAX_JPEG_PASSES = 300
+const JPEG_START = Buffer.from([0xff, 0xd8])
+const JPEG_PASS = Buffer.from([0xff, 0xda])
+/** How long a question waits for its image, the wait for its turn included. */
+const IMAGE_MS = 30_000
 
-export async function processImage(
-  buffer: Buffer,
-  mimeType: string,
-): Promise<{ data: string; mediaType: 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp' }> {
+export interface ProcessedImage {
+  data: string
+  mediaType: 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp'
+}
+
+/** One image at a time: decoding holds one of Node's few worker threads, and
+ * name lookups need them too. */
+const oneAtATime = new Serial()
+
+/** The image as the provider takes it, or an error: not one of the four
+ * formats, too large, or not ready in time. */
+export async function processImage(buffer: Buffer, mimeType: string): Promise<ProcessedImage> {
+  let late = false
+  let timer: NodeJS.Timeout | undefined
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      late = true
+      reject(new Error('the image was not ready in time'))
+    }, IMAGE_MS)
+  })
+  // A decoder at work cannot be stopped, so the next image waits for its real
+  // end; one whose question has given up meanwhile is not decoded any more.
+  const image = oneAtATime.run('image', () => (late ? deadline : convertImage(buffer, mimeType)))
+  try {
+    return await Promise.race([image, deadline])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** Counts the pass markers. Other data in the file can contain the same two
+ * bytes by chance (about 160 times in 10 MB), so the limit is well above that. */
+function tooManyPasses(buffer: Buffer): boolean {
+  if (!buffer.subarray(0, 2).equals(JPEG_START)) return false
+  let passes = 0
+  for (let at = buffer.indexOf(JPEG_PASS); at >= 0; at = buffer.indexOf(JPEG_PASS, at + 2)) {
+    if (++passes > MAX_JPEG_PASSES) return true
+  }
+  return false
+}
+
+async function convertImage(buffer: Buffer, mimeType: string): Promise<ProcessedImage> {
+  if (tooManyPasses(buffer)) throw new Error('the image has too many passes')
   // Larger images are refused from their header, before they are decoded.
   let s = sharp(buffer, { pages: 1, limitInputPixels: MAX_INPUT_PIXELS })
   const meta = await s.metadata()
