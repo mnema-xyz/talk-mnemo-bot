@@ -19,12 +19,18 @@ export function sizeText(bytes: number): string {
   return `${(bytes / div).toFixed(1).replace(/\.0$/, '')} ${unit}`
 }
 
+/** For an image in another format, in English and German. */
+export const OTHER_IMAGE_FORMAT =
+  'I can only read images in PNG, JPEG, WebP or GIF format. Please send it in one of these.\n' +
+  'Ich kann nur Bilder im Format PNG, JPEG, WebP oder GIF lesen. Bitte schick es in einem davon.'
+
 /** Why an attachment is not read, before anything is downloaded. */
 export function attachmentRefusal(s: BotSettings, attachment: Attachment, classification: AttachmentClassification): string | undefined {
   if (s.attachments?.enabled === false) return "I can't read attachments."
   const size = attachment.size_bytes || (attachment.size ?? 0)
   const max = maxAttachmentBytes(s)
   if (size > max) return `This file is ${sizeText(size)}; I can only read attachments up to ${sizeText(max)}.`
+  if (classification.type === 'unsupported' && classification.fileType === 'image') return OTHER_IMAGE_FORMAT
   if (classification.type === 'unsupported') return `I can't read ${classification.fileType} files yet.`
   if (classification.type === 'image' && s.vision === false) return 'The configured model does not support image input.'
   return undefined
@@ -90,6 +96,8 @@ export async function convertFile(
         return { attachments: [{ type: 'image', mediaType: processed.mediaType, data: processed.data }] }
       } catch (err) {
         d.log.warn('image_processing_failed', { error: err })
+        // sharp's words when the bytes are none of the four formats.
+        if (err instanceof Error && err.message.includes('unsupported image format')) return OTHER_IMAGE_FORMAT
         return 'Sorry, I could not process that image.'
       }
     case 'pdf': {

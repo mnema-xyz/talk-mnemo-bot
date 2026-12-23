@@ -60,13 +60,13 @@ export class Serial {
   private readonly queues = new Map<string, Promise<void>>()
 
   /** Runs fn after the key's earlier tasks; a failure of one does not stop the next. */
-  async run(key: string, fn: () => Promise<void>): Promise<void> {
+  async run<T>(key: string, fn: () => Promise<T>): Promise<T> {
     const prev = this.queues.get(key) ?? Promise.resolve()
     const next = prev.then(fn, fn)
-    const tail = next.catch(() => undefined)
+    const tail = next.then(() => undefined, () => undefined)
     this.queues.set(key, tail)
     try {
-      await next
+      return await next
     } finally {
       if (this.queues.get(key) === tail) this.queues.delete(key)
     }
