@@ -46,7 +46,8 @@ export async function react(client: Client, m: Message, on: boolean): Promise<vo
   }
 }
 
-/** Removes "@mnemo" from the question; the model does not need it. The
+/** Removes "@mnemo" from the question; the model does not need it. Line
+ * breaks and indentation stay: they matter in code, lists and tables. The
  * mention picker writes the handle (`@bot-…`); people also type the display
  * name by hand. READY carries both. */
 export function stripMention(content: string, names: string[]): string {
@@ -54,9 +55,9 @@ export function stripMention(content: string, names: string[]): string {
   for (const name of names) {
     if (!name) continue
     const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    s = s.replace(new RegExp(`(^|\\s)@${escaped}(?=$|[\\s.,:;!?])`, 'gi'), ' ')
+    s = s.replace(new RegExp(`(^|\\s)(?:@${escaped}(?=$|[\\s.,:;!?])[ \\t]*)+`, 'gi'), '$1')
   }
-  return s.replace(/\s+/g, ' ').trim()
+  return s.trim()
 }
 
 /** One task at a time per key (a thread), so answers keep their order. */
