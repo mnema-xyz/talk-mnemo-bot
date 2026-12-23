@@ -140,6 +140,15 @@ describe('config: combinations and attachments', () => {
     assert.ok(p.some((x) => x.startsWith('MNEMO_DAILY_COST_BUDGET_USD needs prices')))
   })
 
+  it('needs both prices for a cost budget, not only one', () => {
+    const base = { ...minimal, MNEMO_MODEL: 'some-new-model', MNEMO_DAILY_COST_BUDGET_USD: '1' }
+    for (const [set, other] of [['MNEMO_PRICE_INPUT_PER_MTOK', 'MNEMO_PRICE_OUTPUT_PER_MTOK'], ['MNEMO_PRICE_OUTPUT_PER_MTOK', 'MNEMO_PRICE_INPUT_PER_MTOK']] as const) {
+      assert.ok(problems({ ...base, [set]: '4' }).some((x) => x.includes('needs prices')), set)
+      assert.equal(loadConfig({ ...base, [set]: '4', [other]: '0' }).dailyCostBudgetUsd, 1, 'a side that is free on purpose')
+    }
+    assert.equal(loadConfig({ ...base, MNEMO_MODEL: 'claude-opus-5-5', MNEMO_PRICE_INPUT_PER_MTOK: '3' }).priceOutputPerMTok, 20)
+  })
+
   it('pairs the search provider with its key', () => {
     assert.ok(problems({ ...minimal, MNEMO_SEARCH_PROVIDER: 'brave' }).some((p) => p.includes('MNEMO_SEARCH_API_KEY is missing')))
     assert.equal(loadConfig({ ...minimal, MNEMO_SEARCH_PROVIDER: 'brave', MNEMO_SEARCH_API_KEY: 'b' }).searchApiKey, 'b')

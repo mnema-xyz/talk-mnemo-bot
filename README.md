@@ -338,7 +338,7 @@ file refuses them. Mnemo never logs them.
 | `MNEMO_MEMBER_LIMIT_PER_MINUTE` | `5` | Questions per member per minute (`0` = no limit) |
 | `MNEMO_CHANNEL_LIMIT_PER_MINUTE` | `20` | Questions per channel per minute (`0` = no limit) |
 | `MNEMO_DAILY_TOKEN_BUDGET` | `1000000` | Tokens (input + output) per UTC day (`0` = no limit) |
-| `MNEMO_DAILY_COST_BUDGET_USD` | `0` | US dollars per UTC day (`0` = no limit) |
+| `MNEMO_DAILY_COST_BUDGET_USD` | `0` | US dollars per UTC day (`0` = no limit). Needs both prices below for a model Mnemo does not know; without them it does not start |
 | `MNEMO_PRICE_INPUT_PER_MTOK` | known for Claude models | Price per million input tokens, for the cost budget and the Details note. A price you set holds for prompts of every length; without one, Haiku 5.5's higher price above 100,000 tokens is counted |
 | `MNEMO_PRICE_OUTPUT_PER_MTOK` | known for Claude models | Price per million output tokens |
 

@@ -297,9 +297,10 @@ function systemPromptOf(s: Settings, problems: string[]): string | undefined {
  * configured price holds for prompts of every length. */
 function pricesOf(s: Settings, model: string | undefined, problems: string[]): Pick<Config, 'priceInputPerMTok' | 'priceOutputPerMTok' | 'priceLongPrompt'> {
   const known = model ? KNOWN_PRICES[model] : undefined
-  const priceInputPerMTok = s.priceInputPerMTok ?? known?.input ?? 0
-  const priceOutputPerMTok = s.priceOutputPerMTok ?? known?.output ?? 0
-  if (s.dailyCostBudgetUsd > 0 && priceInputPerMTok === 0 && priceOutputPerMTok === 0) {
+  // A price that is missing would count as free; one side set to 0 is meant.
+  const prices = [s.priceInputPerMTok ?? known?.input, s.priceOutputPerMTok ?? known?.output]
+  const [priceInputPerMTok = 0, priceOutputPerMTok = 0] = prices
+  if (s.dailyCostBudgetUsd > 0 && (prices.includes(undefined) || priceInputPerMTok + priceOutputPerMTok === 0)) {
     problems.push(`MNEMO_DAILY_COST_BUDGET_USD needs prices: set MNEMO_PRICE_INPUT_PER_MTOK and MNEMO_PRICE_OUTPUT_PER_MTOK for ${model ?? 'the model'}`)
   }
   const configured = s.priceInputPerMTok !== undefined || s.priceOutputPerMTok !== undefined
