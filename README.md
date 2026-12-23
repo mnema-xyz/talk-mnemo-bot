@@ -604,7 +604,8 @@ something goes wrong.
   [`docker-compose.yml`](docker-compose.yml) adds a read-only root file
   system, drops all capabilities and keeps `/data` in a volume.
 - **Health**: `GET /healthz` on `MNEMO_HEALTH_HOST:MNEMO_HEALTH_PORT` answers
-  `200` while connected to Mnema Talk and `503` otherwise, with the version,
+  `200` while connected to Mnema Talk and `503` otherwise, also when Mnemo is
+  connected but stuck (`"status":"stuck"`), with the version,
   model and the day's token count. The Docker image's `HEALTHCHECK` uses it.
 - **Logs**: one JSON object per line on stdout (`time`, `level`, `msg` and
   fields), ready for Loki, journald or `docker compose logs`.
