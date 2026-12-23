@@ -91,6 +91,20 @@ export class Consents {
     this.open.delete(consentId)
   }
 
+  /** A question that was deleted, or whose thread was, can no longer be
+   * accepted. */
+  messageDeleted(messageId: string): void {
+    this.open.deleteWhere((c) => c.message.id === messageId || c.threadId === messageId)
+  }
+
+  /** An accepted question is asked in its current words. */
+  messageEdited(m: Message): void {
+    this.open.deleteWhere((c) => {
+      if (c.message.id === m.id) c.message.content = m.content
+      return false
+    })
+  }
+
   /** Posts the prompt with Yes and No; after CONSENT_MS its buttons go and
    * it says that it expired. */
   async ask(m: Message, threadId: string | undefined, where: Where, found: FoundAttachment, classification: AttachmentClassification): Promise<void> {

@@ -45,6 +45,11 @@ export class LruMap<V> {
     return this.get(key) !== undefined
   }
 
+  /** Deletes every entry the test is true for. */
+  deleteWhere(test: (v: V) => boolean): void {
+    for (const [key, e] of this.m) if (test(e.v)) this.m.delete(key)
+  }
+
   get size(): number {
     return this.m.size
   }
@@ -53,6 +58,9 @@ export class LruMap<V> {
 export interface HistoryTurn {
   role: 'user' | 'assistant'
   text: string
+  /** The chat messages this question and answer were posted in; both turns
+   * share the list. */
+  messageIds?: string[] | undefined
 }
 
 export interface ThreadLimits {

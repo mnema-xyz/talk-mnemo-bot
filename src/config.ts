@@ -4,6 +4,7 @@
 // environment or from files (`*_FILE`), never from the config file.
 import { readFileSync } from 'node:fs'
 import { z } from 'zod'
+import type { LongPromptPrice } from './engine/limits.ts'
 import { isHttpUrl, isPrivateHost, isPrivateHttp } from './private-host.ts'
 import { TOOL_NAMES } from './tools/index.ts'
 
@@ -119,8 +120,8 @@ export const DEFAULT_MODEL: Partial<Record<string, string>> = {
 
 /** Known list prices in USD per million tokens, for the cost budget. Set
  * MNEMO_PRICE_* for any other model. */
-export const KNOWN_PRICES: Partial<Record<string, { input: number; output: number }>> = {
-  'claude-haiku-5-5': { input: 0.1, output: 0.5 },
+export const KNOWN_PRICES: Partial<Record<string, { input: number; output: number; long?: LongPromptPrice }>> = {
+  'claude-haiku-5-5': { input: 0.1, output: 0.5, long: { aboveTokens: 100_000, inputUsdPerMTok: 0.5, outputUsdPerMTok: 2.5 } },
   'claude-sonnet-5-5': { input: 2, output: 10 },
   'claude-opus-5-5': { input: 4, output: 20 },
 }
@@ -134,6 +135,8 @@ export interface Config extends Omit<Settings, 'model' | 'systemPromptFile' | 'p
   searchApiKey?: string | undefined
   priceInputPerMTok: number
   priceOutputPerMTok: number
+  /** The model's price for long prompts, if it has one. */
+  priceLongPrompt?: LongPromptPrice | undefined
 }
 
 export class ConfigError extends Error {
@@ -290,15 +293,18 @@ function systemPromptOf(s: Settings, problems: string[]): string | undefined {
   }
 }
 
-/** The configured prices, else the known ones for the model, else 0. */
-function pricesOf(s: Settings, model: string | undefined, problems: string[]): { priceInputPerMTok: number; priceOutputPerMTok: number } {
+/** The configured prices, else the known ones for the model, else 0. A
+ * configured price holds for prompts of every length. */
+function pricesOf(s: Settings, model: string | undefined, problems: string[]): Pick<Config, 'priceInputPerMTok' | 'priceOutputPerMTok' | 'priceLongPrompt'> {
   const known = model ? KNOWN_PRICES[model] : undefined
-  const priceInputPerMTok = s.priceInputPerMTok ?? known?.input ?? 0
-  const priceOutputPerMTok = s.priceOutputPerMTok ?? known?.output ?? 0
-  if (s.dailyCostBudgetUsd > 0 && priceInputPerMTok === 0 && priceOutputPerMTok === 0) {
+  // A price that is missing would count as free; one side set to 0 is meant.
+  const prices = [s.priceInputPerMTok ?? known?.input, s.priceOutputPerMTok ?? known?.output]
+  const [priceInputPerMTok = 0, priceOutputPerMTok = 0] = prices
+  if (s.dailyCostBudgetUsd > 0 && (prices.includes(undefined) || priceInputPerMTok + priceOutputPerMTok === 0)) {
     problems.push(`MNEMO_DAILY_COST_BUDGET_USD needs prices: set MNEMO_PRICE_INPUT_PER_MTOK and MNEMO_PRICE_OUTPUT_PER_MTOK for ${model ?? 'the model'}`)
   }
-  return { priceInputPerMTok, priceOutputPerMTok }
+  const configured = s.priceInputPerMTok !== undefined || s.priceOutputPerMTok !== undefined
+  return { priceInputPerMTok, priceOutputPerMTok, priceLongPrompt: configured ? undefined : known?.long }
 }
 
 /** Reads and checks the configuration. Throws ConfigError listing every problem. */

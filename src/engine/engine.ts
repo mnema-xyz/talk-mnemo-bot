@@ -2,7 +2,7 @@
 // loop, the limits and the budget, and knows nothing about Mnema Talk, so
 // it is tested without a server and reusable in another chat.
 import type { Logger } from '../log.ts'
-import { ProviderError, type MediaAttachment, type Provider, type ToolCall, type Turn, type Usage } from '../providers/types.ts'
+import { ProviderError, type ChatRequest, type MediaAttachment, type Provider, type ToolCall, type Turn, type Usage } from '../providers/types.ts'
 import { runTool, toolSpecs } from '../tools/index.ts'
 import type { Tool, ToolContext } from '../tools/types.ts'
 import { Budget, RateLimiter } from './limits.ts'
@@ -40,7 +40,7 @@ export interface Refusal {
   retryMs: number
 }
 
-export type AskResult = { kind: 'answer'; text: string; toolsUsed: ToolUse[]; usage: Usage; model: string; provider: string } | Refusal
+export type AskResult = { kind: 'answer'; text: string; toolsUsed: ToolUse[]; usage: Usage; costUsd: number; model: string; provider: string } | Refusal
 
 export interface AskInput {
   question: string
@@ -72,7 +72,11 @@ interface Conversation {
   turns: Turn[]
   /** Estimated tokens of the system prompt, the context and the tool specs. */
   fixedTokens: number
+  /** Counted by the provider for a question with a PDF: the tokens of the
+   * prompt up to this many turns, the fixed ones included. */
+  counted?: { tokens: number; turns: number } | undefined
   usage: Usage
+  costUsd: number
   toolsUsed: ToolUse[]
 }
 
@@ -130,6 +134,7 @@ export class Engine {
       if (refused) return refused
     }
     const conv = this.conversation(input, question)
+    if (this.d.budget.limited && hasDocument(conv.turns)) conv.counted = await this.countDocument(conv)
     let text = ''
     for (let round = 0; round < MAX_ROUNDS; round++) {
       const step = await this.round(conv)
@@ -153,7 +158,34 @@ export class Engine {
       { role: 'user', text: question, ...attachments },
     ]
     const fixedTokens = estimateTokens(JSON.stringify(specs)) + estimateTokens(system) + estimateTokens(context)
-    return { system, context, specs, turns, fixedTokens, usage: { inputTokens: 0, outputTokens: 0 }, toolsUsed: [] }
+    return { system, context, specs, turns, fixedTokens, usage: { inputTokens: 0, outputTokens: 0 }, costUsd: 0, toolsUsed: [] }
+  }
+
+  private request(conv: Conversation, timeoutMs: number): ChatRequest {
+    return {
+      system: conv.system,
+      context: conv.context,
+      turns: conv.turns,
+      tools: conv.specs,
+      maxOutputTokens: this.d.settings.maxOutputTokens,
+      signal: AbortSignal.timeout(timeoutMs),
+    }
+  }
+
+  /** A PDF's size says little about its tokens, so the provider counts the
+   * prompt before the call. Without a count (undefined) the call is held at a
+   * full context window: it is made only if even that fits the budget. */
+  private async countDocument(conv: Conversation): Promise<Conversation['counted']> {
+    const { provider, settings, log } = this.d
+    if (!provider.countTokens) return undefined
+    try {
+      const tokens = await provider.countTokens(this.request(conv, Math.min(COUNT_MS, settings.providerTimeoutMs)))
+      return tokens > 0 ? { tokens: Math.ceil(tokens * COUNT_MARGIN), turns: conv.turns.length } : undefined
+    } catch (err) {
+      const pe = err instanceof ProviderError ? err : undefined
+      log.warn('token_count_failed', { provider: provider.name, status: pe?.status, detail: pe?.detail })
+      return undefined
+    }
   }
 
   /**
@@ -163,24 +195,18 @@ export class Engine {
    */
   private async round(conv: Conversation): Promise<Refusal | { kind: 'done' | 'tools'; text: string }> {
     const s = this.d.settings
-    const worstCase = { inputTokens: conv.fixedTokens + turnsTokens(conv.turns), outputTokens: s.maxOutputTokens }
+    const worstCase = { inputTokens: promptTokens(conv), outputTokens: s.maxOutputTokens }
     const reservation = this.d.budget.reserve(worstCase)
-    if (!reservation) return budgetRefusal(this.now())
+    if (!reservation) return hasDocument(conv.turns) ? documentRefusal(this.now(), conv.counted !== undefined) : budgetRefusal(this.now())
     let res
     try {
-      res = await this.d.provider.chat({
-        system: conv.system,
-        context: conv.context,
-        turns: conv.turns,
-        tools: conv.specs,
-        maxOutputTokens: s.maxOutputTokens,
-        signal: AbortSignal.timeout(s.providerTimeoutMs),
-      })
+      res = await this.d.provider.chat(this.request(conv, s.providerTimeoutMs))
     } catch (err) {
       reservation.settle(billedOnError(err, worstCase))
       return this.providerRefusal(err)
     }
     addUsage(conv.usage, res.usage)
+    conv.costUsd += this.d.budget.costUsd(res.usage)
     // A provider that reports no usage at all (some openai-compatible
     // gateways) must not make the call free: book the reserved worst case.
     if (res.usage.inputTokens === 0 && res.usage.outputTokens === 0) {
@@ -214,7 +240,7 @@ export class Engine {
       if (!this.d.budget.hasRoom()) return budgetRefusal(this.now())
       text = 'Sorry, I could not come up with an answer. Try asking in another way.'
     }
-    const { usage, toolsUsed } = conv
+    const { usage, costUsd, toolsUsed } = conv
     this.d.log.info('answered', {
       provider: this.d.provider.name,
       model: this.d.provider.model,
@@ -222,7 +248,7 @@ export class Engine {
       output_tokens: usage.outputTokens,
       tools: toolsUsed.map((t) => t.name),
     })
-    return { kind: 'answer', text, toolsUsed, usage, model: this.d.provider.model, provider: this.d.provider.name }
+    return { kind: 'answer', text, toolsUsed, usage, costUsd, model: this.d.provider.model, provider: this.d.provider.name }
   }
 
   private async callTool(call: ToolCall, used: ToolUse[]): Promise<{ id: string; name: string; content: string; isError: boolean }> {
@@ -257,6 +283,14 @@ export class Engine {
   }
 }
 
+/** A PDF that does not fit while shorter questions still may. */
+function documentRefusal(now: Date, counted: boolean): Refusal {
+  const text = counted
+    ? "This PDF needs more than is left of today's budget. Try a shorter one, or ask again after midnight UTC."
+    : 'I could not check how much of the budget this PDF needs, so I did not read it. Try again in a moment.'
+  return { ...budgetRefusal(now), text }
+}
+
 function budgetRefusal(now: Date): Refusal {
   const midnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)
   return {
@@ -284,17 +318,24 @@ export function estimateTokens(text: string): number {
 }
 
 const IMAGE_TOKENS = 1600
-const DOCUMENT_TOKENS_FLOOR = 1600
-const DOCUMENT_TOKENS_CAP = 190_000
+/** A document (PDF) nobody counted can fill the context window. */
+const DOCUMENT_TOKENS = 1_000_000
+/** The provider's count is an estimate that can be off by a little. */
+const COUNT_MARGIN = 1.05
+/** Limit for counting, the upload of the file included. */
+const COUNT_MS = 30_000
 
-/**
- * What one attachment may cost. An image is a flat estimate; a document (PDF)
- * is sent whole and billed by its pages, so it is estimated from its size
- * (base64 characters / 3 is about the bytes / 4), with a floor and a cap.
- */
+const hasDocument = (turns: Turn[]): boolean => turns.some((t) => t.role === 'user' && t.attachments?.some((a) => a.type === 'document'))
+
+/** What one attachment may cost, for a prompt that was not counted. */
 function attachmentTokens(a: MediaAttachment): number {
-  if (a.type === 'image') return IMAGE_TOKENS
-  return Math.min(DOCUMENT_TOKENS_CAP, Math.max(DOCUMENT_TOKENS_FLOOR, Math.ceil(a.data.length / 3)))
+  return a.type === 'image' ? IMAGE_TOKENS : DOCUMENT_TOKENS
+}
+
+/** The prompt of the next call: counted as far as it was, the rest estimated. */
+function promptTokens(conv: Conversation): number {
+  const { counted, turns, fixedTokens } = conv
+  return counted ? counted.tokens + turnsTokens(turns.slice(counted.turns)) : fixedTokens + turnsTokens(turns)
 }
 
 function turnsTokens(turns: Turn[]): number {

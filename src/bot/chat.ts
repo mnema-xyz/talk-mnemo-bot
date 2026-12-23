@@ -19,18 +19,22 @@ export function whereFor(m: Message, threadId: string | undefined): Where {
   return threadId ? { parent_id: threadId } : { message_reference: { message_id: m.id } }
 }
 
-/** Posts text in as many messages as it needs; the buttons go under the last. */
-export async function post(client: Client, channelId: string, text: string, components: Buttons | undefined, where: Where): Promise<void> {
+/** Posts text in as many messages as it needs; the buttons go under the last.
+ * Returns the ids of the messages. */
+export async function post(client: Client, channelId: string, text: string, components: Buttons | undefined, where: Where): Promise<string[]> {
+  const ids: string[] = []
   const parts = splitMessage(text)
   for (const [n, content] of parts.entries()) {
     const last = n === parts.length - 1
-    await client.rest.createMessage(channelId, {
+    const sent = await client.rest.createMessage(channelId, {
       content,
       ...(n === 0 || 'parent_id' in where ? where : {}),
       ...(last && components ? { components } : {}),
       allowed_mentions: NO_PINGS,
     })
+    ids.push(sent.id)
   }
+  return ids
 }
 
 export async function react(client: Client, m: Message, on: boolean): Promise<void> {
@@ -42,7 +46,8 @@ export async function react(client: Client, m: Message, on: boolean): Promise<vo
   }
 }
 
-/** Removes "@mnemo" from the question; the model does not need it. The
+/** Removes "@mnemo" from the question; the model does not need it. Line
+ * breaks and indentation stay: they matter in code, lists and tables. The
  * mention picker writes the handle (`@bot-…`); people also type the display
  * name by hand. READY carries both. */
 export function stripMention(content: string, names: string[]): string {
@@ -50,9 +55,9 @@ export function stripMention(content: string, names: string[]): string {
   for (const name of names) {
     if (!name) continue
     const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    s = s.replace(new RegExp(`(^|\\s)@${escaped}(?=$|[\\s.,:;!?])`, 'gi'), ' ')
+    s = s.replace(new RegExp(`(^|\\s)(?:@${escaped}(?=$|[\\s.,:;!?])[ \\t]*)+`, 'gi'), '$1')
   }
-  return s.replace(/\s+/g, ' ').trim()
+  return s.trim()
 }
 
 /** One task at a time per key (a thread), so answers keep their order. */

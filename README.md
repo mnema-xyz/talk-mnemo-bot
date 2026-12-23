@@ -194,7 +194,7 @@ the template follows the `0.1` tag, which carries the patch releases (read the
 | `/ask question:… [private:true]` | Answers in the channel, or only to you with `private` |
 | **Regenerate** | Writes a new answer to the same question. Only the person who asked, or an admin (server administrator or `MNEMO_ADMIN_USER_IDS`), can use it, at most `MNEMO_MAX_REGENERATIONS` times per answer (default 2; `0` removes the button). Every regeneration counts against the daily budget and the rate limits. The old answer stays but loses its buttons, and the button disappears from the last answer once the limit is reached. An answer about an attachment has no Regenerate: Mnemo does not keep the file, so ask again with it |
 | `/details` (admins only) | Shows you privately which tools were used with which input, which model answered, the tokens used and what was sent to the provider, for the last public answer in the channel. Answers to `/ask private:true` are never shown |
-| **Follow up** (under `/ask` answers) | Opens a small form for a follow-up question, which is answered with the earlier question and answer as context |
+| **Follow up** (under `/ask` answers) | Opens a small form for a follow-up question, which is answered with the earlier question and answer as context. The answer is private if the first one was, if the member may not write in the channel, or if Mnemo restarted while the form was open |
 | Mention or reply with an attachment | Prompts for consent first, then answers questions about the image or file |
 
 **Details are an admin matter.** `/details` is restricted to administrators by
@@ -338,8 +338,8 @@ file refuses them. Mnemo never logs them.
 | `MNEMO_MEMBER_LIMIT_PER_MINUTE` | `5` | Questions per member per minute (`0` = no limit) |
 | `MNEMO_CHANNEL_LIMIT_PER_MINUTE` | `20` | Questions per channel per minute (`0` = no limit) |
 | `MNEMO_DAILY_TOKEN_BUDGET` | `1000000` | Tokens (input + output) per UTC day (`0` = no limit) |
-| `MNEMO_DAILY_COST_BUDGET_USD` | `0` | US dollars per UTC day (`0` = no limit) |
-| `MNEMO_PRICE_INPUT_PER_MTOK` | known for Claude models | Price per million input tokens, for the cost budget and the Details note |
+| `MNEMO_DAILY_COST_BUDGET_USD` | `0` | US dollars per UTC day (`0` = no limit). Needs both prices below for a model Mnemo does not know; without them it does not start |
+| `MNEMO_PRICE_INPUT_PER_MTOK` | known for Claude models | Price per million input tokens, for the cost budget and the Details note. A price you set holds for prompts of every length; without one, Haiku 5.5's higher price above 100,000 tokens is counted |
 | `MNEMO_PRICE_OUTPUT_PER_MTOK` | known for Claude models | Price per million output tokens |
 
 ### Running
@@ -483,7 +483,10 @@ nothing else.
 **Kept by Mnemo**, in memory only: the bounded thread conversations (for
 `MNEMO_THREAD_TTL_HOURS`, at most 1000 threads; beyond that the quietest
 thread is forgotten and Mnemo stops answering there without a mention) and what the buttons need (for 24 hours, at most
-2000 answers). A restart forgets them. On disk there is only the day's token
+2000 answers). A restart forgets them. When a message is deleted or edited
+while Mnemo is connected, Mnemo forgets that question and its answer, or the
+whole thread if it cannot tell which one it was or if it was the thread's first
+message; what the provider already received stays there. On disk there is only the day's token
 count (`budget.json` in `MNEMO_DATA_DIR`), without any content.
 
 **Logs** hold events, counts, model and tool names, and attachment sizes and MIME
@@ -566,14 +569,19 @@ Guards keep a busy channel or a curious member from running up a bill:
   mentions in that minute are dropped quietly). Attachment questions count
   twice: once for the consent prompt and once for the accepted answer.
 - **Daily budget**: 1,000,000 tokens per UTC day by default (about $0.10 to
-  $0.15 a day on Haiku if it is used up). Set `MNEMO_DAILY_COST_BUDGET_USD` for
+  $0.15 a day on Haiku if it is used up with ordinary questions, and up to
+  about $0.65 with prompts of more than 100,000 tokens, such as large PDFs:
+  Haiku 5.5 costs five times as much for those). Set `MNEMO_DAILY_COST_BUDGET_USD` for
   a limit in dollars. When it is used up, Mnemo says so and answers again
   after midnight UTC. Before each model call Mnemo reserves that call's
   worst case and settles it with the usage the provider reports, so
   questions asked at the same time do not overshoot it together. The worst
   case is an estimate: the input at about 3 characters per token for Latin
   text and one token per character for other scripts (CJK, Cyrillic, ...),
-  plus `MNEMO_MAX_OUTPUT_TOKENS`. A call that fails or times out is counted
+  plus `MNEMO_MAX_OUTPUT_TOKENS`. For a question with a PDF, Anthropic counts
+  the tokens before the call (this is free), and Mnemo refuses a PDF that
+  needs more than is left of the day. If counting fails, the PDF is held at a
+  full context window (1,000,000 tokens) and read only if that fits. A call that fails or times out is counted
   at that worst case, because the provider may still bill it. The estimate
   is generous but not exact, so treat the budget as a firm guard rather than
   an accounting: the last few thousand tokens of a day can stay unused, and
@@ -596,7 +604,8 @@ something goes wrong.
   [`docker-compose.yml`](docker-compose.yml) adds a read-only root file
   system, drops all capabilities and keeps `/data` in a volume.
 - **Health**: `GET /healthz` on `MNEMO_HEALTH_HOST:MNEMO_HEALTH_PORT` answers
-  `200` while connected to Mnema Talk and `503` otherwise, with the version,
+  `200` while connected to Mnema Talk and `503` otherwise, also when Mnemo is
+  connected but stuck (`"status":"stuck"`), with the version,
   model and the day's token count. The Docker image's `HEALTHCHECK` uses it.
 - **Logs**: one JSON object per line on stdout (`time`, `level`, `msg` and
   fields), ready for Loki, journald or `docker compose logs`.

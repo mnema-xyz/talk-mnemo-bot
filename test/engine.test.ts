@@ -219,9 +219,9 @@ describe('Engine: budget estimates', () => {
     assert.ok(spent.inputTokens > 0)
   })
 
-  it('reserves a large PDF by its size, not a flat 1600 tokens', async () => {
-    const pdf = { type: 'document' as const, mediaType: 'application/pdf', data: 'A'.repeat(3_000_000) } // ~1M tokens by size, capped
-    const budget = new Budget({ ...zero, dailyTokens: 100_000 })
+  it('reserves a PDF that nobody counted as a full context window', async () => {
+    const pdf = { type: 'document' as const, mediaType: 'application/pdf', data: 'A'.repeat(30_000) }
+    const budget = new Budget({ ...zero, dailyTokens: 1_000_000 })
     const p = fakeProvider([{ text: 'hi' }])
     const r = await engine(p, {}, budget).ask({ ...ask, question: 'q', attachments: [pdf] })
     assert.equal(r.kind === 'refused' && r.reason, 'budget')
@@ -230,7 +230,7 @@ describe('Engine: budget estimates', () => {
 
   it('reconciles a PDF reservation to the real usage after the call', async () => {
     const pdf = { type: 'document' as const, mediaType: 'application/pdf', data: 'A'.repeat(30_000) }
-    const budget = new Budget({ ...zero, dailyTokens: 1_000_000 })
+    const budget = new Budget({ ...zero, dailyTokens: 1_100_000 })
     const p = fakeProvider([{ text: 'hi', usage: { inputTokens: 700, outputTokens: 50 } }])
     await engine(p, {}, budget).ask({ ...ask, question: 'q', attachments: [pdf] })
     assert.equal(budget.snapshot().inputTokens, 700)
