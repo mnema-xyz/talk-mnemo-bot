@@ -57,7 +57,7 @@ function setup(over: Partial<BotSettings> = {}, budget = new Budget({ dailyToken
     budget,
     log: silentLogger,
   })
-  new MnemoBot(client, engine, budget, { ...SETTINGS, ...over }, silentLogger)
+  new MnemoBot(client, engine, { ...SETTINGS, ...over }, silentLogger)
   const run = (i: object) => {
     events.emit('interactionCreate', i)
     return new Promise<void>((resolve) => setTimeout(resolve, 20))

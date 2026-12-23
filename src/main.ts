@@ -40,6 +40,7 @@ const budget = new Budget({
   dailyCostUsd: config.dailyCostBudgetUsd,
   inputUsdPerMTok: config.priceInputPerMTok,
   outputUsdPerMTok: config.priceOutputPerMTok,
+  longPrompt: config.priceLongPrompt,
   stateFile: join(config.dataDir, 'budget.json'),
 })
 const engine = new Engine({
@@ -69,7 +70,6 @@ const client = new Client({
 const bot = new MnemoBot(
   client,
   engine,
-  budget,
   {
     allowedChannels: config.allowedChannels,
     adminUserIds: config.adminUserIds,

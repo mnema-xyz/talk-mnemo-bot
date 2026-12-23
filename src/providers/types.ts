@@ -87,6 +87,9 @@ export interface Provider {
   readonly name: string
   readonly model: string
   chat(request: ChatRequest): Promise<ChatResponse>
+  /** The prompt's tokens as the provider counts them, without running it.
+   * Only for providers that take a PDF as a document. */
+  countTokens?(request: ChatRequest): Promise<number>
 }
 
 /** A provider error. `message` is safe to show in the chat; `detail` is

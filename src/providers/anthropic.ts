@@ -35,29 +35,18 @@ export function anthropicProvider(opts: AnthropicOptions): Provider {
   return {
     name: 'anthropic',
     model: opts.model,
+    async countTokens(req: ChatRequest): Promise<number> {
+      try {
+        const res = await client.messages.countTokens(promptOf(opts, req), { signal: req.signal })
+        return res.input_tokens
+      } catch (err) {
+        throw toProviderError(err)
+      }
+    },
     async chat(req: ChatRequest): Promise<ChatResponse> {
       let res: Anthropic.Message
       try {
-        res = await client.messages.create(
-          {
-            model: opts.model,
-            max_tokens: req.maxOutputTokens,
-            cache_control: EPHEMERAL,
-            system: [{ type: 'text', text: req.system, cache_control: EPHEMERAL }],
-            messages: toMessages(req.turns, req.context),
-            output_config: { effort: opts.effort },
-            ...(req.tools.length > 0
-              ? {
-                  tools: req.tools.map((t): Anthropic.Tool => ({
-                    name: t.name,
-                    description: t.description,
-                    input_schema: t.inputSchema as Anthropic.Tool.InputSchema,
-                  })),
-                }
-              : {}),
-          },
-          { signal: req.signal },
-        )
+        res = await client.messages.create({ ...promptOf(opts, req), max_tokens: req.maxOutputTokens }, { signal: req.signal })
       } catch (err) {
         throw toProviderError(err)
       }
@@ -95,6 +84,26 @@ export function anthropicProvider(opts: AnthropicOptions): Provider {
         raw: res.content,
       }
     },
+  }
+}
+
+/** What a call and its token count have in common. */
+function promptOf(opts: AnthropicOptions, req: ChatRequest) {
+  return {
+    model: opts.model,
+    cache_control: EPHEMERAL,
+    system: [{ type: 'text' as const, text: req.system, cache_control: EPHEMERAL }],
+    messages: toMessages(req.turns, req.context),
+    output_config: { effort: opts.effort },
+    ...(req.tools.length > 0
+      ? {
+          tools: req.tools.map((t): Anthropic.Tool => ({
+            name: t.name,
+            description: t.description,
+            input_schema: t.inputSchema as Anthropic.Tool.InputSchema,
+          })),
+        }
+      : {}),
   }
 }
 

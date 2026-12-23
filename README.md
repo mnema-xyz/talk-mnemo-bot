@@ -339,7 +339,7 @@ file refuses them. Mnemo never logs them.
 | `MNEMO_CHANNEL_LIMIT_PER_MINUTE` | `20` | Questions per channel per minute (`0` = no limit) |
 | `MNEMO_DAILY_TOKEN_BUDGET` | `1000000` | Tokens (input + output) per UTC day (`0` = no limit) |
 | `MNEMO_DAILY_COST_BUDGET_USD` | `0` | US dollars per UTC day (`0` = no limit) |
-| `MNEMO_PRICE_INPUT_PER_MTOK` | known for Claude models | Price per million input tokens, for the cost budget and the Details note |
+| `MNEMO_PRICE_INPUT_PER_MTOK` | known for Claude models | Price per million input tokens, for the cost budget and the Details note. A price you set holds for prompts of every length; without one, Haiku 5.5's higher price above 100,000 tokens is counted |
 | `MNEMO_PRICE_OUTPUT_PER_MTOK` | known for Claude models | Price per million output tokens |
 
 ### Running
@@ -569,14 +569,19 @@ Guards keep a busy channel or a curious member from running up a bill:
   mentions in that minute are dropped quietly). Attachment questions count
   twice: once for the consent prompt and once for the accepted answer.
 - **Daily budget**: 1,000,000 tokens per UTC day by default (about $0.10 to
-  $0.15 a day on Haiku if it is used up). Set `MNEMO_DAILY_COST_BUDGET_USD` for
+  $0.15 a day on Haiku if it is used up with ordinary questions, and up to
+  about $0.65 with prompts of more than 100,000 tokens, such as large PDFs:
+  Haiku 5.5 costs five times as much for those). Set `MNEMO_DAILY_COST_BUDGET_USD` for
   a limit in dollars. When it is used up, Mnemo says so and answers again
   after midnight UTC. Before each model call Mnemo reserves that call's
   worst case and settles it with the usage the provider reports, so
   questions asked at the same time do not overshoot it together. The worst
   case is an estimate: the input at about 3 characters per token for Latin
   text and one token per character for other scripts (CJK, Cyrillic, ...),
-  plus `MNEMO_MAX_OUTPUT_TOKENS`. A call that fails or times out is counted
+  plus `MNEMO_MAX_OUTPUT_TOKENS`. For a question with a PDF, Anthropic counts
+  the tokens before the call (this is free), and Mnemo refuses a PDF that
+  needs more than is left of the day. If counting fails, the PDF is held at a
+  full context window (1,000,000 tokens) and read only if that fits. A call that fails or times out is counted
   at that worst case, because the provider may still bill it. The estimate
   is generous but not exact, so treat the budget as a firm guard rather than
   an accounting: the last few thousand tokens of a day can stay unused, and

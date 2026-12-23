@@ -105,7 +105,7 @@ export function setupBot(
     log: silentLogger,
   })
 
-  const bot = new MnemoBot(client, engine, engine['d'].budget, { ...SETTINGS, ...overSettings }, silentLogger)
+  const bot = new MnemoBot(client, engine, { ...SETTINGS, ...overSettings }, silentLogger)
   events.emit('ready', { user: { id: 'bot_id', username: 'mnemo', handle: 'mnemo' }, session_id: 's' })
 
   const run = (i: object) => {

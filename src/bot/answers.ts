@@ -3,7 +3,6 @@
 import { randomBytes } from 'node:crypto'
 import { actionRow, button, ButtonStyle, type ButtonComponent } from '@mnema-xyz/bot-sdk'
 import type { AskResult } from '../engine/engine.ts'
-import type { Budget } from '../engine/limits.ts'
 import { LruMap, type HistoryTurn } from '../engine/memory.ts'
 import type { Logger } from '../log.ts'
 import type { Buttons } from './chat.ts'
@@ -36,12 +35,10 @@ export class AnswerStore {
   private readonly answers = new LruMap<AnswerRecord>(MAX_ANSWERS, DAY_MS)
   /** The last public answer per channel, for /details. */
   private readonly lastAnswer = new LruMap<string>(MAX_ANSWERS, DAY_MS)
-  private readonly budget: Budget
   private readonly s: { maxRegenerations: number; sendDisplayName: boolean }
   private readonly log: Logger
 
-  constructor(budget: Budget, settings: { maxRegenerations: number; sendDisplayName: boolean }, log: Logger) {
-    this.budget = budget
+  constructor(settings: { maxRegenerations: number; sendDisplayName: boolean }, log: Logger) {
     this.s = settings
     this.log = log
   }
@@ -90,7 +87,7 @@ export class AnswerStore {
     if (result.kind !== 'answer') return undefined
     const id = randomBytes(9).toString('base64url')
     const context = r.history.length === 0 ? 'none' : r.threadId ? 'thread' : 'follow-up'
-    const details = detailsFrom(result, r.history.length, context, this.s.sendDisplayName, this.budget.costUsd(result.usage), r.withFile === true)
+    const details = detailsFrom(result, r.history.length, context, this.s.sendDisplayName, result.costUsd, r.withFile === true)
     this.answers.set(id, { ...r, answer: result.text, details })
     if (!r.ephemeral) this.lastAnswer.set(r.channelId, id)
     this.log.info('answer_details', {

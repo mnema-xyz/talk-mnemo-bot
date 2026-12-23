@@ -38,7 +38,7 @@ function start(steps: Parameters<typeof fakeProvider>[0] = []) {
     provider, tools: [], budget, log: silentLogger, memberLimit: new RateLimiter(0, 1), channelLimit: new RateLimiter(0, 1),
     settings: { persona: 'p', maxToolCalls: 0, maxOutputTokens: 256, providerTimeoutMs: 1000, toolTimeoutMs: 1000, sendDisplayName: false, userAgent: 't' },
   })
-  new MnemoBot(client, engine, budget, { ...SETTINGS, replyInThread: true }, silentLogger)
+  new MnemoBot(client, engine, { ...SETTINGS, replyInThread: true }, silentLogger)
   let n = 0
   const send = async (user: string, permissions: bigint, over: object) => {
     const member = { user: { id: user, username: user, display_name: user, avatar_url: '' }, permissions: permissions.toString() }

@@ -110,7 +110,7 @@ describe('Budget', () => {
     const file = join(mkdtempSync(join(tmpdir(), 'mnemo-')), 'budget.json')
     const now = () => new Date('2026-11-13T10:00:00Z')
     new Budget({ ...base, dailyTokens: 100, stateFile: file }, now).add({ inputTokens: 70, outputTokens: 30 })
-    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { day: '2026-11-13', inputTokens: 70, outputTokens: 30, cacheReadTokens: 0, cacheWriteTokens: 0 })
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { day: '2026-11-13', inputTokens: 70, outputTokens: 30, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0.00022 })
     assert.equal(new Budget({ ...base, dailyTokens: 100, stateFile: file }, now).hasRoom(), false)
     assert.equal(new Budget({ ...base, dailyTokens: 100, stateFile: file }, () => new Date('2026-11-14T10:00:00Z')).hasRoom(), true)
   })

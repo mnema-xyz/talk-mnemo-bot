@@ -45,7 +45,7 @@ function setup() {
     budget,
     log: silentLogger,
   })
-  const bot = new MnemoBot(client, engine, budget, SETTINGS, silentLogger)
+  const bot = new MnemoBot(client, engine, SETTINGS, silentLogger)
   const sent: unknown[] = []
   const i = {
     user: { id: 'u1', username: 'u1', display_name: 'u1' },

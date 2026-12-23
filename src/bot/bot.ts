@@ -5,7 +5,7 @@
 // interactions.ts has /ask, /details and the answer buttons.
 import { ActivityType, RestError, type Attachment, type Client, type Interaction, type Message } from '@mnema-xyz/bot-sdk'
 import type { Engine } from '../engine/engine.ts'
-import { OncePerWindow, type Budget } from '../engine/limits.ts'
+import { OncePerWindow } from '../engine/limits.ts'
 import { boundHistory, LruMap, type HistoryTurn } from '../engine/memory.ts'
 import type { Logger } from '../log.ts'
 import type { MediaAttachment } from '../providers/types.ts'
@@ -55,13 +55,13 @@ export class MnemoBot {
   private readonly s: BotSettings
   private readonly log: Logger
 
-  constructor(client: Client, engine: Engine, budget: Budget, settings: BotSettings, log: Logger) {
+  constructor(client: Client, engine: Engine, settings: BotSettings, log: Logger) {
     this.client = client
     this.engine = engine
     this.s = settings
     this.log = log
     this.threads = new LruMap(1000, settings.thread.ttlMs)
-    this.answers = new AnswerStore(budget, settings, log)
+    this.answers = new AnswerStore(settings, log)
     this.consents = new Consents(client, engine.providerName, settings)
     this.forgetter = new Forgetter(this.threads, this.answers, this.consents)
     this.interactions = new Interactions({

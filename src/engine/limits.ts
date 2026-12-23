@@ -61,6 +61,14 @@ export class OncePerWindow {
 export const CACHE_READ_FACTOR = 0.1
 export const CACHE_WRITE_FACTOR = 1.25
 
+/** What a call costs once its prompt is longer than `aboveTokens`: every
+ * token of that call, cached and output ones included, has this price. */
+export interface LongPromptPrice {
+  aboveTokens: number
+  inputUsdPerMTok: number
+  outputUsdPerMTok: number
+}
+
 export interface BudgetSettings {
   /** Tokens (input + output) per UTC day, cached prompt tokens included:
    * a token read from the cache still went through the model, so the token
@@ -72,6 +80,7 @@ export interface BudgetSettings {
   /** Price per million input and output tokens, for the cost limit and logs. */
   inputUsdPerMTok: number
   outputUsdPerMTok: number
+  longPrompt?: LongPromptPrice | undefined
   /** Where the day's usage survives a restart; none keeps it in memory. */
   stateFile?: string | undefined
 }
@@ -82,9 +91,21 @@ interface DayUsage {
   outputTokens: number
   cacheReadTokens: number
   cacheWriteTokens: number
+  /** Added up call by call: the price can depend on the length of a prompt. */
+  costUsd: number
 }
 
+const emptyDay = (day: string): DayUsage => ({ day, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0 })
+
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0)
+
+function costAt(price: { inputUsdPerMTok: number; outputUsdPerMTok: number }, u: Usage): number {
+  const read = Math.min(u.cacheReadTokens ?? 0, u.inputTokens)
+  const write = Math.min(u.cacheWriteTokens ?? 0, u.inputTokens - read)
+  const plain = u.inputTokens - read - write
+  const input = (plain + read * CACHE_READ_FACTOR + write * CACHE_WRITE_FACTOR) * price.inputUsdPerMTok
+  return (input + u.outputTokens * price.outputUsdPerMTok) / 1_000_000
+}
 
 /** A call's estimated usage, held until the call reports what it used. */
 export interface Reservation {
@@ -100,13 +121,13 @@ export interface Reservation {
  */
 export class Budget {
   private usage: DayUsage
-  private reserved = { inputTokens: 0, outputTokens: 0 }
+  private reserved = { tokens: 0, costUsd: 0 }
   private readonly s: BudgetSettings
   private readonly now: () => Date
   constructor(s: BudgetSettings, now: () => Date = () => new Date()) {
     this.s = s
     this.now = now
-    this.usage = this.load() ?? { day: this.today(), inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }
+    this.usage = this.load() ?? emptyDay(this.today())
   }
 
   private today(): string {
@@ -115,55 +136,54 @@ export class Budget {
 
   private current(): DayUsage {
     const day = this.today()
-    if (this.usage.day !== day) this.usage = { day, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }
+    if (this.usage.day !== day) this.usage = emptyDay(day)
     return this.usage
   }
 
-  /** `inputTokens` includes the cached ones; reads and writes are priced
-   * at their factor, the rest at the input price. */
+  /** The price of one call. `inputTokens` includes the cached ones; reads and
+   * writes are priced at their factor, the rest at the input price. */
   costUsd(u: Usage): number {
-    const read = Math.min(u.cacheReadTokens ?? 0, u.inputTokens)
-    const write = Math.min(u.cacheWriteTokens ?? 0, u.inputTokens - read)
-    const plain = u.inputTokens - read - write
-    const input = (plain + read * CACHE_READ_FACTOR + write * CACHE_WRITE_FACTOR) * this.s.inputUsdPerMTok
-    return (input + u.outputTokens * this.s.outputUsdPerMTok) / 1_000_000
+    const long = this.s.longPrompt
+    return costAt(long && u.inputTokens > long.aboveTokens ? long : this.s, u)
+  }
+
+  /** False when neither tokens nor dollars are limited. */
+  get limited(): boolean {
+    return this.s.dailyTokens > 0 || this.s.dailyCostUsd > 0
   }
 
   /** True while anything is left (spent and reserved below the limits). */
   hasRoom(): boolean {
-    return this.fits({ inputTokens: 0, outputTokens: 0 }, false)
+    return this.fits(0, 0, false)
   }
 
   /** Reserves an estimate, or answers undefined when it does not fit. */
   reserve(estimate: Usage): Reservation | undefined {
-    if (!this.fits(estimate, true)) return undefined
-    this.reserved.inputTokens += estimate.inputTokens
-    this.reserved.outputTokens += estimate.outputTokens
+    const tokens = estimate.inputTokens + estimate.outputTokens
+    const costUsd = this.costUsd(estimate)
+    if (!this.fits(tokens, costUsd, true)) return undefined
+    this.reserved.tokens += tokens
+    this.reserved.costUsd += costUsd
     let open = true
     return {
       settle: (actual: Usage) => {
         if (!open) return
         open = false
-        this.reserved.inputTokens -= estimate.inputTokens
-        this.reserved.outputTokens -= estimate.outputTokens
+        this.reserved.tokens -= tokens
+        this.reserved.costUsd -= costUsd
         this.add(actual)
       },
     }
   }
 
-  private fits(extra: Usage, inclusive: boolean): boolean {
+  private fits(tokens: number, costUsd: number, inclusive: boolean): boolean {
     const u = this.current()
-    // Spent usage is priced as it was billed; the estimates (reserved and
-    // extra) carry no cache split and count at the full input price.
-    const total = {
-      inputTokens: u.inputTokens + this.reserved.inputTokens + extra.inputTokens,
-      outputTokens: u.outputTokens + this.reserved.outputTokens + extra.outputTokens,
-      cacheReadTokens: u.cacheReadTokens,
-      cacheWriteTokens: u.cacheWriteTokens,
-    }
+    const allTokens = u.inputTokens + u.outputTokens + this.reserved.tokens + tokens
+    // Sums of small amounts are not exact: a rounding error decides nothing.
+    const allCost = Number((u.costUsd + this.reserved.costUsd + costUsd).toFixed(9))
     const over = (used: number, limit: number) => (inclusive ? used > limit : used >= limit)
-    if (this.s.dailyTokens > 0 && over(total.inputTokens + total.outputTokens, this.s.dailyTokens)) return false
-    if (this.s.dailyCostUsd > 0 && over(this.costUsd(total), this.s.dailyCostUsd)) return false
+    if (this.s.dailyTokens > 0 && over(allTokens, this.s.dailyTokens)) return false
+    if (this.s.dailyCostUsd > 0 && over(allCost, this.s.dailyCostUsd)) return false
     return true
   }
 
@@ -173,12 +193,12 @@ export class Budget {
     u.outputTokens += usage.outputTokens
     u.cacheReadTokens += usage.cacheReadTokens ?? 0
     u.cacheWriteTokens += usage.cacheWriteTokens ?? 0
+    u.costUsd += this.costUsd(usage)
     this.save()
   }
 
-  snapshot(): DayUsage & { costUsd: number } {
-    const u = this.current()
-    return { ...u, costUsd: this.costUsd(u) }
+  snapshot(): DayUsage {
+    return { ...this.current() }
   }
 
   private load(): DayUsage | undefined {
@@ -187,7 +207,9 @@ export class Budget {
       const v = JSON.parse(readFileSync(this.s.stateFile, 'utf8')) as Partial<DayUsage>
       if (v.day === this.today() && typeof v.inputTokens === 'number' && typeof v.outputTokens === 'number') {
         // A file from before the cache counters has none: they start at zero.
-        return { day: v.day, inputTokens: v.inputTokens, outputTokens: v.outputTokens, cacheReadTokens: num(v.cacheReadTokens), cacheWriteTokens: num(v.cacheWriteTokens) }
+        const u = { day: v.day, inputTokens: v.inputTokens, outputTokens: v.outputTokens, cacheReadTokens: num(v.cacheReadTokens), cacheWriteTokens: num(v.cacheWriteTokens) }
+        // One from before the cost was added up is priced by its sums.
+        return { ...u, costUsd: typeof v.costUsd === 'number' ? num(v.costUsd) : costAt(this.s, u) }
       }
     } catch {
       // No file yet, or unreadable: start the day at zero.
