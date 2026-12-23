@@ -43,6 +43,10 @@ export class Forgetter {
     this.changed.set(e.id, { deleted: true })
     this.consents.messageDeleted(e.id)
     this.forget(e.id, e.parent_id ?? e.id)
+    if (e.parent_id) return
+    // Its replies went with it, and only this message is announced.
+    this.threads.delete(e.id)
+    this.answers.forget((r) => r.threadId === e.id)
   }
 
   /** `question` is the new text as Mnemo would ask it. Pins and link previews
@@ -61,8 +65,9 @@ export class Forgetter {
     this.forget(m.id, threadId)
   }
 
-  wasDeleted(messageId: string): boolean {
-    return this.changed.get(messageId)?.deleted ?? false
+  /** Whether any of these messages was deleted. */
+  wasDeleted(...messageIds: (string | undefined)[]): boolean {
+    return messageIds.some((id) => id !== undefined && this.changed.get(id)?.deleted)
   }
 
   /** Call before an answer is written; the result says afterwards whether

@@ -91,9 +91,10 @@ export class Consents {
     this.open.delete(consentId)
   }
 
-  /** A question that was deleted can no longer be accepted. */
+  /** A question that was deleted, or whose thread was, can no longer be
+   * accepted. */
   messageDeleted(messageId: string): void {
-    this.open.deleteWhere((c) => c.message.id === messageId)
+    this.open.deleteWhere((c) => c.message.id === messageId || c.threadId === messageId)
   }
 
   /** An accepted question is asked in its current words. */

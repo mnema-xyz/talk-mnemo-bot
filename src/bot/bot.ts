@@ -270,7 +270,8 @@ export class MnemoBot {
    * builds on, is deleted or edited while the answer is written, the answer
    * is posted but not kept. */
   private async sendAnswer(m: Message, threadId: string | undefined, question: string, file?: WithFile): Promise<void> {
-    if (this.forgetter.wasDeleted(m.id)) return
+    // With the first message of its thread, Talk removed this one as well.
+    if (this.forgetter.wasDeleted(m.id, threadId)) return
     const known = threadId ? this.threads.get(threadId) : undefined
     const unchanged = this.forgetter.watch(threadId, [m.id])
     const history = known ?? []

@@ -38,7 +38,7 @@ function start(steps: Parameters<typeof fakeProvider>[0] = []) {
     provider, tools: [], budget, log: silentLogger, memberLimit: new RateLimiter(0, 1), channelLimit: new RateLimiter(0, 1),
     settings: { persona: 'p', maxToolCalls: 0, maxOutputTokens: 256, providerTimeoutMs: 1000, toolTimeoutMs: 1000, sendDisplayName: false, userAgent: 't' },
   })
-  new MnemoBot(client, engine, { ...SETTINGS, replyInThread: true }, silentLogger)
+  const bot = new MnemoBot(client, engine, { ...SETTINGS, replyInThread: true }, silentLogger)
   let n = 0
   const send = async (user: string, permissions: bigint, over: object) => {
     const member = { user: { id: user, username: user, display_name: user, avatar_url: '' }, permissions: permissions.toString() }
@@ -57,7 +57,7 @@ function start(steps: Parameters<typeof fakeProvider>[0] = []) {
   events.emit('ready', { user: { id: 'bot', username: 'mnemo', handle: 'mnemo' }, session_id: 's' })
   /** What the provider got with the last question. */
   const lastRequest = () => JSON.stringify(provider.requests.at(-1))
-  return { calls, send, emit, provider, answeredPrivately, lastRequest }
+  return { bot, calls, send, emit, provider, answeredPrivately, lastRequest }
 }
 
 const ask = (isPrivate: boolean) => ({ type: 2, data: { id: 'x', name: 'ask', options: [{ name: 'question', type: 3, value: 'Q' }, { name: 'private', type: 5, value: isPrivate }] } })
@@ -143,6 +143,30 @@ describe('deleted and edited messages', () => {
     assert.doesNotMatch(t.lastRequest(), /4711|first question/)
   })
 
+  it('a deleted /ask answer is not sent again from the follow-up below it', async () => {
+    const t = start()
+    await t.send('anna', WRITER, { type: 2, data: { id: 'x', name: 'ask', options: [{ name: 'question', type: 3, value: 'the code is 4711' }] } })
+    const answer = `sent${t.calls.findIndex((c) => c.route === 'edit') + 1}`
+    const submit = followUp(t.calls, { id: answer })
+    t.calls.length = 0
+    await t.send('ben', WRITER, submit)
+    assert.match(t.lastRequest(), /4711/)
+    const regenerate = click('regen', t.calls)
+    await t.emit('messageDelete', { id: answer, channel_id: 'c1' })
+    await t.send('ben', WRITER, regenerate)
+    assert.equal(t.provider.requests.length, 2)
+  })
+
+  it('the deleted first message of a thread takes the later questions with it', async () => {
+    // Talk removes the replies as well, but announces only the first message.
+    const t = await thread()
+    await t.emit('messageDelete', { id: 'root', channel_id: 'c1' })
+    await t.send('anna', WRITER, click('regen', t.second))
+    assert.equal(t.provider.requests.length, 3)
+    await askAgain(t)
+    assert.doesNotMatch(JSON.stringify(t.provider.requests.slice(3)), /4711|third question/)
+  })
+
   it('an edited question is forgotten; a pin, or a preview after the edit, forgets nothing', async () => {
     const t = await thread()
     await t.emit('messageUpdate', message('m2', 'the code is 4711', { is_pinned: true }))
@@ -180,21 +204,21 @@ describe('messages deleted or edited while Mnemo is at work', () => {
   })
 })
 
-describe('messages deleted or edited while they wait', () => {
-  /** A thread where the answer to m5 is being written until `finish()`. */
-  async function busyThread() {
-    const t = await thread()
-    const chat = t.provider.chat.bind(t.provider)
-    const { promise, resolve: finish } = Promise.withResolvers<undefined>()
-    t.provider.chat = async (req) => {
-      t.provider.chat = chat
-      await promise
-      return chat(req)
-    }
-    await t.emit('messageCreate', message('m5', 'a long one'))
-    return { ...t, finish }
+/** A thread where the answer to m5 is being written until `finish()`. */
+async function busyThread() {
+  const t = await thread()
+  const chat = t.provider.chat.bind(t.provider)
+  const { promise, resolve: finish } = Promise.withResolvers<undefined>()
+  t.provider.chat = async (req) => {
+    t.provider.chat = chat
+    await promise
+    return chat(req)
   }
+  await t.emit('messageCreate', message('m5', 'a long one'))
+  return { ...t, finish }
+}
 
+describe('messages deleted or edited while they wait', () => {
   it('a waiting question is asked in its current words and kept, and not at all when it was deleted', async () => {
     const t = await busyThread()
     await t.emit('messageCreate', message('m6', 'the word is 0815'))
@@ -234,6 +258,16 @@ describe('messages deleted or edited while they wait', () => {
     assert.equal(t.provider.requests.length, 3 + 1)
   })
 
+  it('a question waiting in a thread whose first message is deleted is not asked', async () => {
+    const t = await busyThread()
+    await t.emit('messageCreate', message('m6', 'the word is 0815'))
+    await t.emit('messageDelete', { id: 'root', channel_id: 'c1' })
+    t.finish(undefined)
+    await wait()
+    assert.equal(t.provider.requests.length, 3 + 1)
+    assert.doesNotMatch(JSON.stringify(t.provider.requests), /0815/)
+  })
+
   it('Regenerate does not send a deleted question again', async () => {
     const t = await thread()
     await t.emit('messageDelete', { id: 'm2', channel_id: 'c1', parent_id: 'root' })
@@ -257,5 +291,10 @@ describe('messages deleted or edited while they wait', () => {
     await u.emit('messageDelete', { id: 'root', channel_id: 'c1' })
     await u.send('anna', WRITER, click('consent_yes', u.calls))
     assert.equal(u.provider.requests.length, 0)
+    // A reply in a thread goes with the thread's first message.
+    const v = start()
+    await v.emit('messageCreate', message('m2', '@mnemo 4711?', { attachments }))
+    await v.emit('messageDelete', { id: 'root', channel_id: 'c1' })
+    assert.equal(v.bot.stats().consents, 0)
   })
 })

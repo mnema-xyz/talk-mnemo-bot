@@ -223,8 +223,8 @@ export class Interactions {
       const data = { content, allowed_mentions: NO_PINGS, ...(components ? { components } : {}) }
       // The first part replaces the deferred reply, which already knows
       // whether it is private; follow-ups say it themselves.
-      if (n === 0 && q.first === 'edit') await i.editReply(data)
-      else await i.followUp({ ...data, ephemeral: q.ephemeral })
+      const sent = n === 0 && q.first === 'edit' ? await i.editReply(data) : await i.followUp({ ...data, ephemeral: q.ephemeral })
+      if (sent) messageIds.push(sent.id)
     }
   }
 }
