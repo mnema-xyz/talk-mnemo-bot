@@ -75,7 +75,7 @@ export class Forgetter {
   watch(threadId: string | undefined, messageIds: string[]): () => boolean {
     const before = threadId ? this.threads.get(threadId) : undefined
     const marks = messageIds.map((id) => this.changed.get(id))
-    return () => messageIds.every((id, n) => this.changed.get(id) === marks[n]) && (!threadId || this.threads.get(threadId) === before)
+    return () => !this.wasDeleted(threadId) && messageIds.every((id, n) => this.changed.get(id) === marks[n]) && (!threadId || this.threads.get(threadId) === before)
   }
 
   /** Forgets the question and answer the message belongs to, or the whole

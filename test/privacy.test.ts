@@ -218,6 +218,22 @@ async function busyThread() {
   return { ...t, finish }
 }
 
+describe('a thread deleted while Mnemo answers in it', () => {
+  it('keeps nothing, also where Mnemo had no memory of the thread', async () => {
+    const t = start()
+    const chat = t.provider.chat.bind(t.provider)
+    t.provider.chat = async (req) => {
+      const res = await chat(req)
+      await t.emit('messageDelete', { id: 'root', channel_id: 'c1' })
+      return res
+    }
+    await t.emit('messageCreate', message('m2', 'the code is 4711'))
+    await wait()
+    assert.equal(t.provider.requests.length, 1)
+    assert.equal(t.bot.stats().answers, 0)
+  })
+})
+
 describe('messages deleted or edited while they wait', () => {
   it('a waiting question is asked in its current words and kept, and not at all when it was deleted', async () => {
     const t = await busyThread()
