@@ -8,6 +8,13 @@ written by release-please from the commit titles. Container images:
 Mnemo is licensed under the MIT License from the release after 0.1.3. Earlier
 releases (up to and including 0.1.3) stay AGPL-3.0-only.
 
+## [0.1.28](https://github.com/mnema-xyz/talk-mnemo-bot/compare/v0.1.27...v0.1.28) (2026-12-23)
+
+
+### Bug Fixes
+
+* **attachments:** read only PNG, JPEG, WebP and GIF, one image at a time ([#87](https://github.com/mnema-xyz/talk-mnemo-bot/issues/87)) ([e0bb9bc](https://github.com/mnema-xyz/talk-mnemo-bot/commit/e0bb9bcb8ba9376b30ea1276dd150da2f1874317))
+
 ## [0.1.27](https://github.com/mnema-xyz/talk-mnemo-bot/compare/v0.1.26...v0.1.27) (2026-12-22)
 
 
