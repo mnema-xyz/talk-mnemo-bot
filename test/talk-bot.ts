@@ -7,7 +7,6 @@ import { Engine } from '../src/engine/engine.ts'
 import { Budget, RateLimiter } from '../src/engine/limits.ts'
 import { silentLogger } from '../src/log.ts'
 import { fakeProvider } from '../src/providers/fake.ts'
-import { ProviderError, type ChatResponse } from '../src/providers/types.ts'
 import type { Tool } from '../src/tools/types.ts'
 import { makeStream, SETTINGS } from './attachment-bot.ts'
 
@@ -96,23 +95,15 @@ export const click = (kind: string, calls: Call[]) => {
   return { type: 3, message: { id: 'answer' }, data: { custom_id: `mnemo:${kind}:${id}`, component_type: 2 } }
 }
 
-/** The calls with these numbers (from 1) run until they are stopped, as a real
- * provider's do; `then` happens once such a call runs, and may let it finish. */
-export function hang(t: ReturnType<typeof start>, then: Record<number, () => unknown>) {
+/** Something happens while the calls with these numbers (from 1) run; then
+ * they answer, or fail if it throws. */
+export function during(t: ReturnType<typeof start>, then: Record<number, () => unknown>) {
   const chat = t.provider.chat.bind(t.provider)
-  const stopped: number[] = []
   t.provider.chat = async (req) => {
-    const answer = chat(req)
-    const n = t.provider.requests.length
-    const act = then[n]
-    if (!act) return answer
-    return new Promise<ChatResponse>((resolve, reject) => {
-      req.signal.addEventListener('abort', () => {
-        stopped.push(n)
-        reject(new ProviderError('the request was cancelled'))
-      })
-      setImmediate(() => { if (act() === 'finish') resolve(answer) })
-    })
+    const answer = await chat(req)
+    const act = then[t.provider.requests.length]
+    if (act) await new Promise((resolve) => setImmediate(resolve))
+    act?.()
+    return answer
   }
-  return stopped
 }

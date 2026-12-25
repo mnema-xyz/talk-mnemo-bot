@@ -3,7 +3,7 @@
 // The chat-specific code is in src/bot; the answering itself is the Engine's.
 // This file wires the events and owns the mention and attachment path;
 // interactions.ts has /ask, /details and the answer buttons.
-import { ActivityType, RestError, type Attachment, type Client, type Interaction, type Message } from '@mnema-xyz/bot-sdk'
+import { ActivityType, RestError, type Client, type Interaction, type Message } from '@mnema-xyz/bot-sdk'
 import type { AskResult, Engine } from '../engine/engine.ts'
 import { OncePerWindow } from '../engine/limits.ts'
 import { boundHistory, LruMap, type HistoryTurn } from '../engine/memory.ts'
@@ -13,32 +13,22 @@ import { attachmentRefusal, convertFile, downloadFile, FILE_GONE, type ReadAttac
 import { classifyAttachment, type AttachmentClassification } from './attachments.ts'
 import { CHANGED_TEXT, NO_PINGS, post, react, Serial, stripMention, whereFor, type Where } from './chat.ts'
 import { commandsFor } from './commands.ts'
-import { Consents, type FoundAttachment } from './consent.ts'
-import { Forgetter } from './forget.ts'
+import { attachmentsOf, Consents, foundOn, removedFrom, type FoundAttachment } from './consent.ts'
+import { Forgetter, sameWords } from './forget.ts'
 import { Interactions } from './interactions.ts'
 import { maxAttachmentBytes, type BotSettings } from './settings.ts'
 
 export type { BotSettings } from './settings.ts'
 
-/** The files still on a message; a removed one stays listed, marked deleted. */
-const attachmentsOf = (m: Message) => ((m as { attachments?: Attachment[] }).attachments ?? []).filter((a) => !a.is_deleted)
-
-/** The first attachment of a message, with its author. */
-function foundOn(m: Message): FoundAttachment | undefined {
-  const all = attachmentsOf(m)
-  const attachment = all[0]
-  return attachment ? { attachment, messageId: m.id, ownerId: m.user_id, ownerName: m.display_name || m.username || 'someone', total: all.length } : undefined
-}
-
 /** What the provider gets with a question about a file. */
 interface WithFile extends ReadAttachment {
   /** The question when the message has no words. */
   byDefault: string
-  messageId: string
+  fileIds: string[]
 }
 
 /** What an answer to a message was asked with. */
-type Asked = Pick<AnswerRecord, 'question' | 'history' | 'threadId' | 'fileMessageId'>
+type Asked = Pick<AnswerRecord, 'question' | 'history' | 'threadId' | 'fileIds'>
 
 export class MnemoBot {
   private selfId = ''
@@ -102,6 +92,7 @@ export class MnemoBot {
       this.forgetter.deleted(e)
     })
     client.on('messageUpdate', (m) => {
+      this.forgetter.filesRemoved(removedFrom(m))
       this.forgetter.edited(m, this.stripMention(m.content))
       // A question that is none any more needs no Yes.
       if (m.is_edited && !this.addressed(m)) this.consents.messageDeleted(m.id)
@@ -194,7 +185,7 @@ export class MnemoBot {
     // question, so a flood of attachment mentions neither posts one reply
     // each nor skips them.
     if (await this.refusedInChannel(m, where)) return
-    const refusal = attachmentRefusal(this.s, attachment, classification)
+    const refusal = this.forgetter.wasDeleted(...found.fileIds) ? FILE_GONE : attachmentRefusal(this.s, attachment, classification)
     if (refusal) {
       await post(this.client, m.channel_id, refusal, undefined, where)
       return
@@ -223,7 +214,7 @@ export class MnemoBot {
     const promptId = await this.consents.ask(m, threadId, where, found, classification)
     // Deleted, or edited, while the prompt was being posted.
     if (!this.addressed(m)) this.consents.messageDeleted(m.id)
-    for (const id of [m.id, threadId, found.messageId, promptId]) if (id && this.forgetter.wasDeleted(id)) this.consents.messageDeleted(id)
+    for (const id of [m.id, threadId, ...found.fileIds, promptId]) if (id && this.forgetter.wasDeleted(id)) this.consents.messageDeleted(id)
   }
 
   /** Limits are checked before queueing, so a flood neither queues up nor
@@ -289,11 +280,12 @@ export class MnemoBot {
     const where = whereFor(m, threadId)
     const deps: ReaderDeps = { client: this.client, log: this.log, providerName: this.engine.providerName, maxBytes: maxAttachmentBytes(this.s) }
     if (this.withdrawn(m, threadId)) return false
+    const gone = () => this.forgetter.wasDeleted(...found.fileIds)
     await react(this.client, m, true)
-    const file = await downloadFile(deps, found.attachment).finally(() => react(this.client, m, false))
+    const file = await (gone() ? Promise.resolve(FILE_GONE) : downloadFile(deps, found.attachment)).finally(() => react(this.client, m, false))
     const converted = typeof file === 'string' ? file : await convertFile(deps, found.attachment, classification, file)
     if (this.withdrawn(m, threadId)) return false
-    const read = this.forgetter.wasDeleted(found.messageId) ? FILE_GONE : converted
+    const read = gone() ? FILE_GONE : converted
     if (typeof read === 'string') {
       await post(this.client, m.channel_id, read, undefined, where)
       return false
@@ -301,7 +293,7 @@ export class MnemoBot {
     if (!read) return false
 
     const byDefault = classification.type === 'image' ? 'Describe this image.' : 'Describe this file.'
-    return this.sendAnswer(m, threadId, { ...read, byDefault, messageId: found.messageId })
+    return this.sendAnswer(m, threadId, { ...read, byDefault, fileIds: found.fileIds })
   }
 
   /** Answers a question. With a file, the provider gets the question with the
@@ -323,16 +315,23 @@ export class MnemoBot {
     if (this.withdrawn(m, threadId)) return false
     const followed = this.followed(m, threadId)
     const history = (threadId && this.threads.get(threadId)) || []
-    const unchanged = this.forgetter.watch(threadId, [m.id], file?.messageId)
-    const stop = this.forgetter.untilEdited(m.id)
     const { question, asked } = this.wordsOf(m, file)
+    const { still, edited } = this.standing(m, threadId, file, question)
     const askerName = m.display_name || m.username
-    const result = await this.engine.ask({ question: asked, history, userId: m.user_id, channelId: m.channel_id, askerName, attachments: file?.attachments, admitted: true, still: unchanged, stop })
+    const result = await this.engine.ask({ question: asked, history, userId: m.user_id, channelId: m.channel_id, askerName, attachments: file?.attachments, admitted: true, still })
     if (this.withdrawn(m, threadId)) return false
-    if (stop.aborted && !this.draining && !this.repeated.has(m)) return true
-    const turns = await this.postAnswer(m, { question, history, threadId, fileMessageId: file?.messageId }, result, unchanged)
-    if (followed && (result.kind === 'answer' || stop.aborted)) this.keep(followed, turns)
+    if (edited() && !this.draining && !this.repeated.has(m)) return true
+    const turns = await this.postAnswer(m, { question, history, threadId, fileIds: file?.fileIds }, result, still)
+    if (followed && (result.kind === 'answer' || !still())) this.keep(followed, turns)
     return false
+  }
+
+  /** Whether an answer to this question may still be sent, posted and kept,
+   * and whether an edit is why not. */
+  private standing(m: Message, threadId: string | undefined, file: WithFile | undefined, question: string): { still: (posted?: string[]) => boolean; edited: () => boolean } {
+    const stands = this.forgetter.watch(threadId, [], file?.fileIds)
+    const edited = () => !sameWords(this.wordsOf(m, file).question, question)
+    return { edited, still: (posted) => !edited() && !this.withdrawn(m, threadId) && stands(posted) }
   }
 
   /** The thread whose conversation Mnemo remembers: one it started or is in. */
@@ -348,19 +347,19 @@ export class MnemoBot {
 
   /** Posts the answer with its buttons, keeps it and returns the conversation
    * with it, or undefined when it, or what it builds on, is gone or changed. */
-  private async postAnswer(m: Message, q: Asked, result: AskResult, unchanged: (posted: string[]) => boolean): Promise<HistoryTurn[] | undefined> {
+  private async postAnswer(m: Message, q: Asked, result: AskResult, still: (posted: string[]) => boolean): Promise<HistoryTurn[] | undefined> {
     const where = whereFor(m, q.threadId)
     const answerId = newAnswerId()
-    const components = result.kind === 'answer' ? this.answers.buttons(answerId, false, 0, q.fileMessageId === undefined) : undefined
+    const components = result.kind === 'answer' ? this.answers.buttons(answerId, false, 0, q.fileIds === undefined) : undefined
     const sent: string[] = []
-    if (!(await post(this.client, m.channel_id, result.text, components, where, sent, () => unchanged(sent)))) {
+    if (!(await post(this.client, m.channel_id, result.text, components, where, sent, () => still(sent)))) {
       if (!this.withdrawn(m, q.threadId) && !this.forgetter.wasDeleted(...sent)) await post(this.client, m.channel_id, CHANGED_TEXT, undefined, where)
       return undefined
     }
-    if (result.kind !== 'answer' || !unchanged(sent)) return undefined
+    if (result.kind !== 'answer' || !still(sent)) return undefined
     const messageIds = [m.id, ...sent]
     this.answers.remember(answerId, result, { ...q, messageIds, askerId: m.user_id, channelId: m.channel_id, ephemeral: false, regenerations: 0 })
-    const from = { messageIds, fileMessageId: q.fileMessageId }
+    const from = { messageIds, fileIds: q.fileIds }
     return [...q.history, { role: 'user', text: q.question, ...from }, { role: 'assistant', text: result.text, ...from }]
   }
 

@@ -54,6 +54,15 @@ export interface ChatRequest {
   tools: ToolSpec[]
   maxOutputTokens: number
   signal: AbortSignal
+  /** False once the question or its file is withdrawn: nothing more is sent. */
+  still?: (() => boolean) | undefined
+}
+
+/** `send` for one request: it asks `still` before each time something is sent,
+ * also when the SDK tries again by itself. "Gone" is not tried again, and
+ * counts nothing against the budget. */
+export function sendWhile(still: () => boolean, send: typeof fetch = fetch): typeof fetch {
+  return (url, init) => (still() ? send(url, init) : Promise.resolve(new Response('{"error":{"message":"withdrawn, not sent"}}', { status: 410, headers: { 'Content-Type': 'application/json', 'x-should-retry': 'false' } })))
 }
 
 export type StopReason = 'end' | 'tool_use' | 'max_tokens' | 'refusal' | 'other'

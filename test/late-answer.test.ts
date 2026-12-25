@@ -40,6 +40,20 @@ describe('a question deleted while it is answered', () => {
     assert.equal(t.bot.stats().answers, 1, 'only the first answer is kept')
   })
 
+  it('is known to the provider as withdrawn, so that it does not try again by itself', async () => {
+    const t = await thread()
+    const seen: (boolean | undefined)[] = []
+    const chat = t.provider.chat.bind(t.provider)
+    t.provider.chat = (req) => {
+      seen.push(req.still?.())
+      t.fire('messageDelete', deleted('m2', 'root'))
+      seen.push(req.still?.())
+      return chat(req)
+    }
+    await t.emit('messageCreate', message('m2', 'the code is 4711'))
+    assert.deepEqual(seen, [true, false])
+  })
+
   it('is not sent to the provider again after a tool was used', async () => {
     const t = start([{ toolCalls: [{ id: '1', name: 'none', input: {} }] }, { text: 'done' }])
     whileAnswering(t, () => { t.fire('messageDelete', deleted('root')) })

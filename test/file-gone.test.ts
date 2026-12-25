@@ -7,7 +7,7 @@ import { EXPIRED_TEXT, type Consents } from '../src/bot/consent.ts'
 import { Forgetter } from '../src/bot/forget.ts'
 import { LruMap, type HistoryTurn } from '../src/engine/memory.ts'
 import { silentLogger } from '../src/log.ts'
-import { click, FILE, message, start, WRITER, type Call, type Hooks } from './talk-bot.ts'
+import { click, during, FILE, message, start, WRITER, type Call, type Hooks } from './talk-bot.ts'
 
 type Bot = ReturnType<typeof start>
 const gone = (id: string, parent_id?: string) => ({ id, channel_id: 'c1', parent_id })
@@ -118,7 +118,7 @@ describe('forgetting a file', () => {
   it('neither brings an expired thread back nor lets the rest of one live longer', () => {
     let now = 0
     const threads = new LruMap<HistoryTurn[]>(10, 100, () => now)
-    const turns: HistoryTurn[] = [{ role: 'user', text: 'about the file', fileMessageId: 'bob1' }, { role: 'user', text: 'other words' }]
+    const turns: HistoryTurn[] = [{ role: 'user', text: 'about the file', fileIds: ['bob1', 'a1'] }, { role: 'user', text: 'other words' }]
     const answers = new AnswerStore({ maxRegenerations: 1, sendDisplayName: false }, silentLogger)
     const forgetter = new Forgetter(threads, answers, { messageDeleted: () => undefined } as unknown as Consents)
     threads.set('old', turns)
@@ -156,5 +156,62 @@ describe('an answer about a file somebody else posted', () => {
     assert.equal(t.bot.stats().answers, 1)
     await t.emit('messageCreate', message('q2', 'what did it say?', { parent_id: 'q1', mentions: [] }))
     assert.match(t.lastRequest(), /4711/)
+  })
+})
+
+describe('a file taken off a message that stays (Talk marks it deleted, and the message is not edited)', () => {
+  const removed = (m: object) => ({ ...m, attachments: [{ ...FILE, is_deleted: true }] })
+  const bob = message('bob1', 'look', { parent_id: undefined })
+
+  it('closes the prompt about it', async () => {
+    const t = await prompted(about)
+    await t.emit('messageUpdate', removed(bob))
+    assert.equal(t.bot.stats().consents, 0)
+    assert.equal(edits(t.calls).length, 1)
+  })
+
+  it('while its answer is written: the answer is not posted', async () => {
+    for (const [question, on] of [[own, own], [about, bob]]) {
+      const t = await prompted(question ?? {})
+      during(t, { 1: () => { t.fire('messageUpdate', removed(on ?? {})) } })
+      await t.send('anna', WRITER, t.yes)
+      assert.equal(posts(t.calls).length, 1)
+      assert.match(posts(t.calls)[0] ?? '', /changed while I was answering/)
+      assert.equal(t.bot.stats().answers, 0)
+    }
+  })
+
+  it('after its answer: the answer is forgotten; other files on the message can still be asked about', async () => {
+    const t = start()
+    await t.emit('messageCreate', { ...about })
+    await t.send('anna', WRITER, click('consent_yes', t.calls))
+    assert.equal(t.bot.stats().answers, 1)
+    await t.emit('messageUpdate', { ...bob, attachments: [{ ...FILE, id: 'a0', is_deleted: true }, FILE] })
+    assert.equal(t.bot.stats().answers, 1, 'another file went')
+    await t.emit('messageUpdate', removed(bob))
+    assert.equal(t.bot.stats().answers, 0)
+  })
+})
+
+describe('a file whose message goes before anything is read', () => {
+  it('while it is looked up: the prompt that names it is not posted', async () => {
+    const t: Bot = start([], { getMessage: () => { t.fire('messageDelete', gone('bob1')) } })
+    await t.emit('messageCreate', { ...about })
+    assert.equal(posts(t.calls).length, 1)
+    assert.match(posts(t.calls)[0] ?? '', /could not find that file/)
+    assert.equal(t.bot.stats().consents, 0)
+  })
+
+  it('while the question waits for its turn: it is not downloaded', async () => {
+    let downloads = 0
+    const waiting = { ...about, id: 'q2', parent_id: 'q1' }
+    const t = start([], { download: () => { downloads++ } })
+    await t.emit('messageCreate', { ...waiting })
+    const yes = click('consent_yes', t.calls)
+    during(t, { 1: () => { t.fire('messageDelete', gone('bob1')) } })
+    t.fire('messageCreate', { ...message('q3', '@mnemo hi', { parent_id: 'q1' }) })
+    await t.send('anna', WRITER, yes)
+    assert.equal(downloads, 0)
+    assert.equal(t.provider.requests.length, 1)
   })
 })

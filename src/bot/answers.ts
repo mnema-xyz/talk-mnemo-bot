@@ -22,9 +22,9 @@ export interface AnswerRecord {
   ephemeral: boolean
   /** How many times this question was regenerated to get this answer. */
   regenerations: number
-  /** The message with the file the question was about. The file is not kept:
-   * the answer cannot be regenerated. */
-  fileMessageId?: string | undefined
+  /** As in HistoryTurn. The file itself is not kept: the answer cannot be
+   * regenerated. */
+  fileIds?: string[] | undefined
   details: AnswerDetails
 }
 
@@ -89,7 +89,7 @@ export class AnswerStore {
    * posted: before, there is nothing they could be about. */
   remember(id: string, result: Extract<AskResult, { kind: 'answer' }>, r: Omit<AnswerRecord, 'answer' | 'details'>): void {
     const context = r.history.length === 0 ? 'none' : r.threadId ? 'thread' : 'follow-up'
-    const details = detailsFrom(result, r.history.length, context, this.s.sendDisplayName, result.costUsd, r.fileMessageId !== undefined)
+    const details = detailsFrom(result, r.history.length, context, this.s.sendDisplayName, result.costUsd, r.fileIds !== undefined)
     this.answers.set(id, { ...r, answer: result.text, details })
     if (!r.ephemeral) this.lastAnswer.set(r.channelId, id)
     this.log.info('answer_details', {

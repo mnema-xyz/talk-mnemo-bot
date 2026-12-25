@@ -1,7 +1,7 @@
 // Anthropic's Messages API with tool use, through the official SDK.
 import Anthropic from '@anthropic-ai/sdk'
 import type { Logger } from '../log.ts'
-import { errorDetail, ProviderError, type ChatRequest, type ChatResponse, type Provider, type StopReason, type Turn } from './types.ts'
+import { errorDetail, ProviderError, sendWhile, type ChatRequest, type ChatResponse, type Provider, type StopReason, type Turn } from './types.ts'
 
 export interface AnthropicOptions {
   apiKey: string
@@ -32,12 +32,14 @@ export function anthropicProvider(opts: AnthropicOptions): Provider {
     ...(opts.fetch ? { fetch: opts.fetch } : {}),
   })
 
+  const clientFor = (req: ChatRequest) => (req.still ? client.withOptions({ fetch: sendWhile(req.still, opts.fetch) }) : client)
+
   return {
     name: 'anthropic',
     model: opts.model,
     async countTokens(req: ChatRequest): Promise<number> {
       try {
-        const res = await client.messages.countTokens(promptOf(opts, req), { signal: req.signal })
+        const res = await clientFor(req).messages.countTokens(promptOf(opts, req), { signal: req.signal })
         return res.input_tokens
       } catch (err) {
         throw toProviderError(err)
@@ -46,7 +48,7 @@ export function anthropicProvider(opts: AnthropicOptions): Provider {
     async chat(req: ChatRequest): Promise<ChatResponse> {
       let res: Anthropic.Message
       try {
-        res = await client.messages.create({ ...promptOf(opts, req), max_tokens: req.maxOutputTokens }, { signal: req.signal })
+        res = await clientFor(req).messages.create({ ...promptOf(opts, req), max_tokens: req.maxOutputTokens }, { signal: req.signal })
       } catch (err) {
         throw toProviderError(err)
       }

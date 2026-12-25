@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import type { Engine } from '../src/engine/engine.ts'
-import { click, FILE, hang, message, start, wait, WRITER, type Call } from './talk-bot.ts'
+import { click, FILE, during, message, start, wait, WRITER, type Call } from './talk-bot.ts'
 
 type Bot = ReturnType<typeof start>
 const root = message('q1', '@mnemo the code is 4711', { parent_id: undefined })
@@ -23,9 +23,8 @@ const yes = (t: Bot) => t.send('anna', WRITER, click('consent_yes', t.calls.slic
 describe('an edit that takes the mention out ends the question', () => {
   it('while it is answered: the new words go nowhere, nothing is posted, and its thread is not followed', async () => {
     const t = start()
-    const stopped = hang(t, { 1: () => { update(t, root, NOT_FOR_MNEMO) } })
+    during(t, { 1: () => { update(t, root, NOT_FOR_MNEMO) } })
     await t.emit('messageCreate', { ...root })
-    assert.deepEqual(stopped, [1])
     assert.equal(t.provider.requests.length, 1)
     assert.deepEqual(texts(t.calls), [])
     await t.emit('messageCreate', message('q2', 'and now?', { parent_id: 'q1', mentions: [] }))
@@ -34,12 +33,12 @@ describe('an edit that takes the mention out ends the question', () => {
 
   it('on the second try, also when only the mention went', async () => {
     const t = start()
-    const stopped = hang(t, {
+    during(t, {
       1: () => { update(t, root, { content: '@mnemo second', is_edited: true }) },
       2: () => { update(t, root, { content: 'second', mentions: [], is_edited: true }) },
     })
     await t.emit('messageCreate', { ...root })
-    assert.deepEqual(stopped, [1, 2])
+    assert.equal(t.provider.requests.length, 2)
     assert.deepEqual(texts(t.calls), [])
     assert.equal(t.bot.stats().threads, 0)
   })
@@ -48,7 +47,7 @@ describe('an edit that takes the mention out ends the question', () => {
     const t = start()
     const first = message('m1', '@mnemo first', { parent_id: 'other' })
     const waiting = message('m2', '@mnemo the code is 4711', { parent_id: 'other' })
-    hang(t, { 1: () => { update(t, waiting, NOT_FOR_MNEMO); return 'finish' } })
+    during(t, { 1: () => { update(t, waiting, NOT_FOR_MNEMO) } })
     t.fire('messageCreate', first)
     await t.emit('messageCreate', { ...waiting })
     assert.equal(t.provider.requests.length, 1)
@@ -91,7 +90,7 @@ describe('an edit that takes the mention out ends the question', () => {
 describe('the files of an edited question', () => {
   it('one that is still there needs a new Yes, and goes with the new words', async () => {
     const t = start()
-    hang(t, { 1: () => { update(t, withFile, { content: '@mnemo is it long?', is_edited: true }) } })
+    during(t, { 1: () => { update(t, withFile, { content: '@mnemo is it long?', is_edited: true }) } })
     await t.emit('messageCreate', { ...withFile })
     await yes(t)
     assert.equal(t.provider.requests.length, 1, 'not sent again without a Yes')
@@ -105,7 +104,7 @@ describe('the files of an edited question', () => {
 
   it('the new Yes is the second try: another edit then gets the sentence', async () => {
     const t = start()
-    hang(t, {
+    during(t, {
       1: () => { update(t, withFile, { content: '@mnemo second', is_edited: true }) },
       2: () => { update(t, withFile, { content: '@mnemo third', is_edited: true }) },
     })
@@ -118,7 +117,7 @@ describe('the files of an edited question', () => {
 
   it('one removed by an administrator is not sent, counted or asked about again', async () => {
     const t = start()
-    hang(t, { 1: () => {
+    during(t, { 1: () => {
       update(t, withFile, { attachments: [REMOVED] })
       update(t, withFile, { attachments: [REMOVED], content: '@mnemo say hi', is_edited: true })
     } })
@@ -134,7 +133,7 @@ describe('the files of an edited question', () => {
   it('one on another message is looked up again: deleted, it is not sent', async () => {
     let gone = false
     const t: Bot = start([], { getMessage: () => { if (gone) throw new Error('404') } })
-    hang(t, { 1: () => {
+    during(t, { 1: () => {
       gone = true
       t.fire('messageDelete', { id: 'bob1', channel_id: 'c1' })
       update(t, about, { content: '@mnemo say hi', is_edited: true })
@@ -149,7 +148,7 @@ describe('the files of an edited question', () => {
   it('without consent (MNEMO_ATTACHMENTS_ASK_CONSENT=false) it is read again, not kept', async () => {
     let downloads = 0
     const t = start([], { download: () => { downloads++ } }, { attachments: { enabled: true, maxBytes: 1000, askConsent: false } })
-    hang(t, { 1: () => { update(t, withFile, { content: '@mnemo is it long?', is_edited: true }) } })
+    during(t, { 1: () => { update(t, withFile, { content: '@mnemo is it long?', is_edited: true }) } })
     await t.emit('messageCreate', { ...withFile })
     assert.deepEqual([downloads, t.provider.requests.length], [2, 2])
     assert.match(t.lastRequest(), /hello[^]*is it long/)
@@ -159,7 +158,7 @@ describe('the files of an edited question', () => {
 describe('the other things a new message passes', () => {
   it('a mention of somebody else first does not matter', async () => {
     const t = start()
-    hang(t, { 1: () => { update(t, root, { content: '@bob @mnemo hi', mentions: ['bob', 'bot'], is_edited: true }) } })
+    during(t, { 1: () => { update(t, root, { content: '@bob @mnemo hi', mentions: ['bob', 'bot'], is_edited: true }) } })
     await t.emit('messageCreate', { ...root })
     assert.equal(t.provider.requests.length, 2)
     assert.equal(texts(t.calls).length, 1)
@@ -167,7 +166,7 @@ describe('the other things a new message passes', () => {
 
   it('an edit that leaves no words asks nothing', async () => {
     const t = start()
-    hang(t, { 1: () => { update(t, root, { content: '', mentions: [], is_edited: true }) } })
+    during(t, { 1: () => { update(t, root, { content: '', mentions: [], is_edited: true }) } })
     await t.emit('messageCreate', { ...root })
     assert.equal(t.provider.requests.length, 1)
     assert.deepEqual(texts(t.calls), [])
@@ -177,7 +176,7 @@ describe('the other things a new message passes', () => {
     const t = start()
     await t.emit('messageCreate', { ...root })
     const edited = message('m2', 'the weather?')
-    hang(t, { 2: () => { update(t, edited, { parent_id: 'q1', content: 'the time?', is_edited: true }) } })
+    during(t, { 2: () => { update(t, edited, { parent_id: 'q1', content: 'the time?', is_edited: true }) } })
     t.fire('messageCreate', { ...edited, parent_id: 'q1', mentions: [] })
     await t.emit('messageCreate', message('m3', 'and the date?', { parent_id: 'q1', mentions: [] }))
     assert.equal(t.provider.requests.length, 4)
@@ -187,7 +186,7 @@ describe('the other things a new message passes', () => {
 
   it('while Mnemo shuts down there is no second try, and the asker is told', async () => {
     const t = start()
-    hang(t, { 1: () => { update(t, root, { content: '@mnemo hi', is_edited: true }) } })
+    during(t, { 1: () => { update(t, root, { content: '@mnemo hi', is_edited: true }) } })
     t.fire('messageCreate', { ...root })
     assert.equal(await t.bot.drain(1000), 0)
     assert.equal(t.provider.requests.length, 1)

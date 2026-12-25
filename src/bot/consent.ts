@@ -10,14 +10,27 @@ import type { BotSettings } from './settings.ts'
 /** The file a question is about, and whose message it came with. */
 export interface FoundAttachment {
   attachment: Attachment
-  /** The message the file is on. */
-  messageId: string
+  /** The ids of the message it is on and its own: it goes with either. */
+  fileIds: string[]
   /** Who posted the message the file is on: the asker, or the author of the
    * message the question replies to. */
   ownerId: string
   ownerName: string
   /** Attachments on that message; Mnemo reads only the first. */
   total: number
+}
+
+const listedOn = (m: Message) => (m as { attachments?: Attachment[] }).attachments ?? []
+
+/** The files still on a message; a removed one stays listed, marked deleted. */
+export const attachmentsOf = (m: Message) => listedOn(m).filter((a) => !a.is_deleted)
+export const removedFrom = (m: Message) => listedOn(m).filter((a) => a.is_deleted).map((a) => a.id)
+
+/** The first attachment of a message, with its author. */
+export function foundOn(m: Message): FoundAttachment | undefined {
+  const all = attachmentsOf(m)
+  const attachment = all[0]
+  return attachment ? { attachment, fileIds: [m.id, attachment.id], ownerId: m.user_id, ownerName: m.display_name || m.username || 'someone', total: all.length } : undefined
 }
 
 /** A file name as it goes into the prompt: one line, short, no code marks. */
@@ -97,11 +110,11 @@ export class Consents {
     this.open.delete(consentId)
   }
 
-  /** A prompt ends with the question, its thread, the message with the file
-   * and the prompt itself. */
+  /** A prompt ends with the question, its thread, the file, the message with
+   * the file and the prompt itself. */
   messageDeleted(messageId: string): void {
     for (const [consentId, c] of this.open.entries()) {
-      if (![c.message.id, c.threadId, c.found.messageId, c.consentMessageId].includes(messageId)) continue
+      if (![c.message.id, c.threadId, ...c.found.fileIds, c.consentMessageId].includes(messageId)) continue
       this.drop(consentId, c)
       if (messageId !== c.consentMessageId) this.close(c.channelId, c.consentMessageId, DELETED_TEXT)
     }

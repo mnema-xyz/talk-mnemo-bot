@@ -72,8 +72,9 @@ export interface HistoryTurn {
   /** The chat messages this question and answer were posted in; both turns
    * share the list. */
   messageIds?: string[] | undefined
-  /** The message with the file the question was about, if any. */
-  fileMessageId?: string | undefined
+  /** The file the question was about, if any: the ids of its message and its
+   * own. It goes with either. */
+  fileIds?: string[] | undefined
 }
 
 export interface ThreadLimits {

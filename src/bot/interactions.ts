@@ -124,7 +124,7 @@ export class Interactions {
       return this.privately(i, 'Only the person who asked, or a Mnemo admin, can regenerate this answer.')
     }
     // The button is hidden for these, but a custom id can be forged.
-    if (rec.fileMessageId !== undefined) return this.privately(i, NO_FILE_KEPT)
+    if (rec.fileIds !== undefined) return this.privately(i, NO_FILE_KEPT)
     if (rec.regenerations >= this.c.s.maxRegenerations) {
       return this.privately(i, 'This answer was regenerated as often as allowed. Ask a new question or a follow-up.')
     }

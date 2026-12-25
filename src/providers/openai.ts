@@ -4,7 +4,7 @@
 // differ only in the base URL and the key.
 import OpenAI from 'openai'
 import { chatViaResponses } from './openai-responses.ts'
-import { errorDetail, ProviderError, type ChatRequest, type ChatResponse, type Provider, type StopReason, systemWithContext, type ToolCall, type Turn } from './types.ts'
+import { errorDetail, ProviderError, sendWhile, type ChatRequest, type ChatResponse, type Provider, type StopReason, systemWithContext, type ToolCall, type Turn } from './types.ts'
 
 export interface OpenAIOptions {
   /** `openai` (Responses API) or `openai-compatible` (Chat Completions). */
@@ -28,20 +28,22 @@ export function openaiProvider(opts: OpenAIOptions): Provider {
     ...(opts.fetch ? { fetch: opts.fetch } : {}),
   })
 
+  const clientFor = (req: ChatRequest) => (req.still ? client.withOptions({ fetch: sendWhile(req.still, opts.fetch) }) : client)
+
   return {
     name: opts.name,
     model: opts.model,
     async chat(req: ChatRequest): Promise<ChatResponse> {
       if (opts.name === 'openai') {
         try {
-          return await chatViaResponses(client, opts.model, req)
+          return await chatViaResponses(clientFor(req), opts.model, req)
         } catch (err) {
           throw toProviderError(err)
         }
       }
       let res: OpenAI.Chat.Completions.ChatCompletion
       try {
-        res = await client.chat.completions.create(
+        res = await clientFor(req).chat.completions.create(
           {
             model: opts.model,
             // Compatible servers know the old name; OpenAI itself goes through Responses.

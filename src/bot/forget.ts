@@ -11,6 +11,10 @@ const cameFrom = (t: HistoryTurn, messageId: string): boolean => t.messageIds?.i
 /** What happened to a message; an edit is known by the hash of its text. */
 type Change = { deleted: true } | { deleted: false; hash: string }
 
+/** Whether two texts ask the same: line breaks and spaces do not count. */
+export const sameWords = (a: string, b: string): boolean => squashed(a) === squashed(b)
+const squashed = (text: string): string => text.replace(/\s+/g, ' ').trim()
+
 const hashOf = (text: string): string => createHash('sha256').update(text).digest('base64')
 
 export class Forgetter {
@@ -21,8 +25,6 @@ export class Forgetter {
   private readonly changed = new LruMap<Change>(10_000, 24 * 3600_000)
   /** Questions being answered, or waiting for their turn. */
   private readonly open = new Map<string, Message>()
-  /** What stops the running call of an open question. */
-  private readonly running = new Map<string, AbortController>()
 
   constructor(threads: LruMap<HistoryTurn[]>, answers: AnswerStore, consents: Consents) {
     this.threads = threads
@@ -38,15 +40,17 @@ export class Forgetter {
       await fn()
     } finally {
       this.open.delete(m.id)
-      this.running.delete(m.id)
     }
   }
 
-  /** Aborts at the next edit of an open question. */
-  untilEdited(messageId: string): AbortSignal {
-    const stop = new AbortController()
-    this.running.set(messageId, stop)
-    return stop.signal
+  /** Files taken off a message that stays: what was said about them goes. */
+  filesRemoved(ids: string[]): void {
+    for (const id of ids) {
+      if (this.wasDeleted(id)) continue
+      this.changed.set(id, { deleted: true })
+      this.consents.messageDeleted(id)
+      this.forgetFile(id)
+    }
   }
 
   deleted(e: MessageDeleteEvent): void {
@@ -70,12 +74,10 @@ export class Forgetter {
     const threadId = m.parent_id ?? m.id
     const turn = this.threads.get(threadId)?.find((t) => t.role === 'user' && cameFrom(t, m.id))
     const last = this.changed.get(m.id)
-    // The whole text: taking only the mention out is a change as well.
-    const hash = hashOf(m.content)
-    if (turn ? turn.text === question : last?.deleted === false && last.hash === hash) return
+    const hash = hashOf(squashed(question))
+    if (turn ? sameWords(turn.text, question) : last?.deleted === false && last.hash === hash) return
     this.changed.set(m.id, { deleted: false, hash })
     this.forget(m.id, threadId)
-    this.running.get(m.id)?.abort()
   }
 
   /** Whether any of these messages was deleted. */
@@ -86,20 +88,19 @@ export class Forgetter {
   /** Call before an answer is written; the result says afterwards whether
    * everything it is based on is still as it was, so that it may be posted
    * and kept, and that none of its parts posted so far was deleted: that can
-   * be announced before the post returns the part's id. `fileMessageId` is
-   * the message with the file; other words beside the file do not matter. */
-  watch(threadId: string | undefined, messageIds: string[], fileMessageId?: string): (posted?: string[]) => boolean {
+   * be announced before the post returns the part's id. */
+  watch(threadId: string | undefined, messageIds: string[], fileIds: string[] = []): (posted?: string[]) => boolean {
     const before = threadId ? this.threads.get(threadId) : undefined
     const marks = messageIds.map((id) => this.changed.get(id))
-    return (posted = []) => !this.wasDeleted(threadId, fileMessageId, ...posted) && messageIds.every((id, n) => this.changed.get(id) === marks[n]) && (!threadId || this.threads.get(threadId) === before)
+    return (posted = []) => !this.wasDeleted(threadId, ...fileIds, ...posted) && messageIds.every((id, n) => this.changed.get(id) === marks[n]) && (!threadId || this.threads.get(threadId) === before)
   }
 
-  /** Forgets what was said about the file on a deleted message, in whichever
-   * thread that was. */
-  private forgetFile(messageId: string): void {
-    const about = (t: HistoryTurn) => t.fileMessageId === messageId
+  /** Forgets what was said about a file that went, or whose message did, in
+   * whichever thread that was. */
+  private forgetFile(id: string): void {
+    const about = (t: HistoryTurn) => t.fileIds?.includes(id) === true
     for (const [threadId, turns] of this.threads.entries()) if (turns.some(about)) this.threads.replace(threadId, turns.filter((t) => !about(t)))
-    this.answers.forget((r) => r.fileMessageId === messageId || r.history.some(about))
+    this.answers.forget((r) => r.fileIds?.includes(id) === true || r.history.some(about))
   }
 
   /** Forgets the question and answer the message belongs to, or the whole
