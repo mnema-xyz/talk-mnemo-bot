@@ -185,6 +185,28 @@ describe('/details', () => {
   })
 })
 
+describe('after connecting', () => {
+  const ready = { user: { id: 'bot', username: 'mnemo' }, session_id: 's' }
+
+  it('shows its presence also when the commands could not be registered', async () => {
+    const t = setup()
+    const shown: unknown[] = []
+    Object.assign(t.events, { commands: { set: () => Promise.reject(new Error('503')) }, setPresence: (p: unknown) => shown.push(p) })
+    t.events.emit('ready', ready)
+    await new Promise((r) => setImmediate(r))
+    assert.equal(shown.length, 1)
+    assert.match(JSON.stringify(shown[0]), /Ask me: \/ask or @mention/)
+  })
+
+  it('registers its commands also when the presence could not be set', async () => {
+    const t = setup()
+    Object.assign(t.events, { setPresence: () => { throw new Error('closed') } })
+    t.events.emit('ready', ready)
+    await new Promise((r) => setImmediate(r))
+    assert.deepEqual(t.registered, [['ask', 'details']])
+  })
+})
+
 describe('regeneration limit', () => {
   it('lets the asker regenerate twice, then the button is gone', async () => {
     const t = setup()

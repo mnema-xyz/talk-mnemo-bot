@@ -139,10 +139,15 @@ export class MnemoBot {
     return this.inFlight.size
   }
 
+  /** The presence and the commands: neither needs the other to work. */
   private async afterReady(): Promise<void> {
     try {
-      await this.client.commands.set(commandsFor(this.s.adminUserIds))
       this.client.setPresence({ status: 'online', activity: { type: ActivityType.Custom, name: 'Ask me: /ask or @mention' } })
+    } catch (err) {
+      this.log.warn('presence_failed', { error: err })
+    }
+    try {
+      await this.client.commands.set(commandsFor(this.s.adminUserIds))
     } catch (err) {
       this.log.warn('setup_failed', { error: err })
     }
