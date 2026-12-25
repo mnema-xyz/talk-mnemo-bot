@@ -9,7 +9,7 @@ import { OncePerWindow } from '../engine/limits.ts'
 import { boundHistory, LruMap, type HistoryTurn } from '../engine/memory.ts'
 import type { Logger } from '../log.ts'
 import type { MediaAttachment } from '../providers/types.ts'
-import { AnswerStore, type AnswerRecord } from './answers.ts'
+import { AnswerStore, newAnswerId, type AnswerRecord } from './answers.ts'
 import { attachmentRefusal, convertFile, downloadFile, type ReaderDeps } from './attachment-reader.ts'
 import { classifyAttachment, type AttachmentClassification } from './attachments.ts'
 import { CHANGED_TEXT, NO_PINGS, post, react, Serial, stripMention, whereFor, type Where } from './chat.ts'
@@ -286,14 +286,14 @@ export class MnemoBot {
       const asked = file?.question ?? question
       const result = await this.engine.ask({ question: asked, history, userId: m.user_id, channelId: m.channel_id, askerName, attachments: file?.attachments, admitted: true })
       const turns = await this.postAnswer(m, { question, history, threadId, withFile: file !== undefined }, result, unchanged)
-      if (follow && result.kind === 'answer') this.keep(threadId, unchanged() ? turns : undefined)
+      if (follow && result.kind === 'answer') this.keep(threadId, turns)
     } finally {
       await react(this.client, m, false)
     }
   }
 
-  /** Posts the answer with its buttons and returns the conversation with it,
-   * or undefined when what it builds on is gone or changed. */
+  /** Posts the answer with its buttons, keeps it and returns the conversation
+   * with it, or undefined when what it builds on is gone or changed. */
   private async postAnswer(m: Message, q: Asked, result: AskResult, unchanged: () => boolean): Promise<HistoryTurn[] | undefined> {
     if (this.forgetter.wasDeleted(m.id, q.threadId)) return undefined
     const where = whereFor(m, q.threadId)
@@ -302,9 +302,11 @@ export class MnemoBot {
       return undefined
     }
     const messageIds = [m.id]
-    const answerId = this.answers.remember(result, { ...q, messageIds, askerId: m.user_id, channelId: m.channel_id, ephemeral: false, regenerations: 0 })
-    const components = answerId ? this.answers.buttons(answerId, false, 0, !q.withFile) : undefined
+    const answerId = newAnswerId()
+    const components = result.kind === 'answer' ? this.answers.buttons(answerId, false, 0, !q.withFile) : undefined
     messageIds.push(...(await post(this.client, m.channel_id, result.text, components, where)))
+    if (result.kind !== 'answer' || !unchanged()) return undefined
+    this.answers.remember(answerId, result, { ...q, messageIds, askerId: m.user_id, channelId: m.channel_id, ephemeral: false, regenerations: 0 })
     return [...q.history, { role: 'user', text: q.question, messageIds }, { role: 'assistant', text: result.text, messageIds }]
   }
 

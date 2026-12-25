@@ -6,7 +6,7 @@ import type { Engine } from '../engine/engine.ts'
 import { boundHistory, type HistoryTurn, type LruMap } from '../engine/memory.ts'
 import { splitMessage } from '../engine/split.ts'
 import type { Logger } from '../log.ts'
-import type { AnswerRecord, AnswerStore } from './answers.ts'
+import { newAnswerId, type AnswerRecord, type AnswerStore } from './answers.ts'
 import { CHANGED_TEXT, NO_PINGS, post } from './chat.ts'
 import type { Forgetter } from './forget.ts'
 import { customId, detailsText, parseCustomId } from './delivery.ts'
@@ -138,8 +138,8 @@ export class Interactions {
     try {
       await i.deferUpdate()
       if (!this.c.answers.has(answerId)) return
-      // The old answer stays readable; once the new answer exists its buttons
-      // go and the new answer gets them.
+      // The old answer stays readable; once the new answer is posted its
+      // buttons go, so a failed post leaves them.
       const retire = async (): Promise<void> => {
         this.c.answers.delete(answerId)
         await i.editReply({ components: [] }).catch(() => undefined)
@@ -170,12 +170,17 @@ export class Interactions {
         admitted: true,
       })
       if (!unchanged()) return this.withdrawn(i, 'followup')
-      if (result.kind === 'answer') await retire()
       const regenerations = rec.regenerations + 1
-      const newId = this.c.answers.remember(result, { ...rec, ephemeral: false, regenerations })
-      const sent = await post(this.c.client, rec.channelId, result.text, newId ? this.c.answers.buttons(newId, false, regenerations) : undefined, { parent_id: threadId })
+      const newId = newAnswerId()
+      const components = result.kind === 'answer' ? this.c.answers.buttons(newId, false, regenerations) : undefined
+      const sent = await post(this.c.client, rec.channelId, result.text, components, { parent_id: threadId })
       rec.messageIds.push(...sent)
-      if (result.kind === 'answer' && unchanged()) this.replaceInThread(threadId, rec.answer, result.text)
+      if (result.kind !== 'answer') return
+      if (unchanged()) {
+        this.c.answers.remember(newId, result, { ...rec, ephemeral: false, regenerations })
+        this.replaceInThread(threadId, rec.answer, result.text)
+      }
+      await retire()
     })
   }
 
@@ -204,7 +209,7 @@ export class Interactions {
 
   /** Answers through the interaction: the first part as the reply (or a
    * follow-up), the rest as follow-ups, the buttons under the last part. */
-  private async answer(i: Interaction, q: InteractionQuestion, onAnswered?: () => Promise<void>): Promise<void> {
+  private async answer(i: Interaction, q: InteractionQuestion, onPosted?: () => Promise<void>): Promise<void> {
     const messageIds = q.messageIds ?? []
     const unchanged = this.c.forgetter.watch(undefined, idsOf({ history: q.history, messageIds }))
     const result = await this.c.engine.ask({
@@ -216,25 +221,29 @@ export class Interactions {
       admitted: true,
     })
     if (!unchanged()) return this.withdrawn(i, q.first)
-    if (result.kind === 'answer') await onAnswered?.()
-    const answerId = this.c.answers.remember(result, {
-      messageIds,
-      question: q.question,
-      history: q.history,
-      askerId: q.askerId ?? i.user.id,
-      channelId: i.channelId,
-      ephemeral: q.ephemeral,
-      regenerations: q.regenerations,
-    })
+    const answerId = newAnswerId()
     const parts = splitMessage(result.text)
     for (const [n, content] of parts.entries()) {
       const last = n === parts.length - 1
-      const components = last && answerId ? this.c.answers.buttons(answerId, true, q.regenerations) : undefined
+      const components = last && result.kind === 'answer' ? this.c.answers.buttons(answerId, true, q.regenerations) : undefined
       const data = { content, allowed_mentions: NO_PINGS, ...(components ? { components } : {}) }
       // The first part replaces the deferred reply, which already knows
       // whether it is private; follow-ups say it themselves.
       const sent = n === 0 && q.first === 'edit' ? await i.editReply(data) : await i.followUp({ ...data, ephemeral: q.ephemeral })
       if (sent) messageIds.push(sent.id)
     }
+    if (result.kind !== 'answer') return
+    if (unchanged()) {
+      this.c.answers.remember(answerId, result, {
+        messageIds,
+        question: q.question,
+        history: q.history,
+        askerId: q.askerId ?? i.user.id,
+        channelId: i.channelId,
+        ephemeral: q.ephemeral,
+        regenerations: q.regenerations,
+      })
+    }
+    await onPosted?.()
   }
 }
