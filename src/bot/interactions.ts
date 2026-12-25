@@ -168,6 +168,7 @@ export class Interactions {
         channelId: rec.channelId,
         askerName: i.user.display_name,
         admitted: true,
+        still: unchanged,
       })
       const regenerations = rec.regenerations + 1
       const newId = newAnswerId()
@@ -222,6 +223,7 @@ export class Interactions {
       channelId: i.channelId,
       askerName: i.user.display_name || i.user.username,
       admitted: true,
+      still: unchanged,
     })
     const answerId = newAnswerId()
     const parts = splitMessage(result.text)

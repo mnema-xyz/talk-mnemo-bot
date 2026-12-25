@@ -300,7 +300,7 @@ export class MnemoBot {
       if (this.forgetter.wasDeleted(m.id, threadId)) return
       const askerName = m.display_name || m.username
       const asked = file?.question ?? question
-      const result = await this.engine.ask({ question: asked, history, userId: m.user_id, channelId: m.channel_id, askerName, attachments: file?.attachments, admitted: true })
+      const result = await this.engine.ask({ question: asked, history, userId: m.user_id, channelId: m.channel_id, askerName, attachments: file?.attachments, admitted: true, still: unchanged })
       const turns = await this.postAnswer(m, { question, history, threadId, fileMessageId: file?.messageId }, result, unchanged)
       if (follow && result.kind === 'answer') this.keep(threadId, turns)
     } finally {

@@ -51,6 +51,9 @@ export interface AskInput {
   attachments?: MediaAttachment[] | undefined
   /** Set when `admit()` already let this question in. */
   admitted?: boolean
+  /** Asked before each further model call; false (the question was deleted or
+   * changed) ends the answer, which nobody posts then. */
+  still?: () => boolean
 }
 
 export interface EngineDeps {
@@ -137,6 +140,7 @@ export class Engine {
     if (this.d.budget.limited && hasDocument(conv.turns)) conv.counted = await this.countDocument(conv)
     let text = ''
     for (let round = 0; round < MAX_ROUNDS; round++) {
+      if (round > 0 && input.still?.() === false) break
       const step = await this.round(conv)
       if (step.kind === 'refused') return round === 0 || step.reason !== 'budget' ? step : this.answered(conv, text)
       text = step.text

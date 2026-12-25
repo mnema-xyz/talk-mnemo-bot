@@ -490,7 +490,8 @@ thread is forgotten and Mnemo stops answering there without a mention) and what 
 while Mnemo is connected, Mnemo forgets that question and its answer, or the
 whole thread if it cannot tell which one it was or if it was the thread's first
 message. An answer that is still being written then is not posted, or not to its
-end: it could repeat what was deleted. After an edit, or when an earlier message
+end: it could repeat what was deleted. The provider is not asked again for it
+either, for example after a tool's result. After an edit, or when an earlier message
 it builds on went, Mnemo says so and asks for the question again. What the
 provider already received stays there. On disk there is only the day's token
 count (`budget.json` in `MNEMO_DATA_DIR`), without any content.
