@@ -184,3 +184,32 @@ describe('OpenAI providers with the per-request context', () => {
     assert.equal((resp.bodies[0] as { instructions: string }).instructions, full)
   })
 })
+
+describe('a question withdrawn while the SDK waits to try again', () => {
+  const providers = {
+    anthropic: (f: typeof fetch) => anthropicProvider({ apiKey: KEY, model: 'm', effort: 'low', timeoutMs: 5000, fetch: f }),
+    openai: (f: typeof fetch) => openaiProvider({ name: 'openai', apiKey: KEY, model: 'm', timeoutMs: 5000, fetch: f }),
+    'openai-compatible': (f: typeof fetch) => openaiProvider({ name: 'openai-compatible', apiKey: KEY, model: 'm', baseUrl: 'http://localhost/v1', timeoutMs: 5000, fetch: f }),
+  }
+  /** A busy provider; the question is withdrawn after its first answer, or never. */
+  const busy = (withdraw: boolean) => {
+    const t = { sent: 0, still: () => !withdraw || t.sent === 0, fetch: () => {
+      t.sent++
+      return Promise.resolve(new Response('{}', { status: 429, headers: { 'retry-after-ms': '1' } }))
+    } }
+    return t
+  }
+  for (const [name, make] of Object.entries(providers)) {
+    it(`${name}: is not sent again, and one that stands is`, async () => {
+      for (const call of ['chat', 'countTokens'] as const) {
+        for (const [withdraw, sent, status] of [[true, 1, 410], [false, 2, 429]] as const) {
+          const t = busy(withdraw)
+          const p = make(t.fetch)
+          if (!p[call]) continue
+          await assert.rejects(p[call]({ ...req(), still: t.still }), (err: unknown) => err instanceof ProviderError && err.status === status)
+          assert.equal(t.sent, sent, `${call}, withdrawn: ${withdraw}`)
+        }
+      }
+    })
+  }
+})

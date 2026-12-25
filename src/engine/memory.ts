@@ -50,6 +50,17 @@ export class LruMap<V> {
     for (const [key, e] of this.m) if (test(e.v)) this.m.delete(key)
   }
 
+  /** A copy of the entries, so that they may be changed while going through. */
+  entries(): [string, V][] {
+    return Array.from(this.m, ([key, e]) => [key, e.v])
+  }
+
+  /** A new value for an entry that is there, which gets no younger by it. */
+  replace(key: string, v: V): void {
+    const e = this.m.get(key)
+    if (e) e.v = v
+  }
+
   get size(): number {
     return this.m.size
   }
@@ -61,6 +72,9 @@ export interface HistoryTurn {
   /** The chat messages this question and answer were posted in; both turns
    * share the list. */
   messageIds?: string[] | undefined
+  /** The file the question was about, if any: the ids of its message and its
+   * own. It goes with either. */
+  fileIds?: string[] | undefined
 }
 
 export interface ThreadLimits {

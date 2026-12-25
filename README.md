@@ -216,7 +216,10 @@ the message it replies to:
   message the question replies to). Mnemo reads one file per question, the first
   attachment of that message, and the prompt says so when there are more. Only
   the member who asked can answer. After 10 minutes the question expires: the
-  buttons go and the prompt says it expired, so the asker knows to ask again. If
+  buttons go and the prompt says it expired, so the asker knows to ask again. When
+  the question, the file or the message with it is deleted, or the question is edited
+  so that it no longer mentions Mnemo, the prompt closes at
+  once, no longer names the file, and nothing is read. If
   using a local model (`attachments.local: true` / `MNEMO_ATTACHMENTS_LOCAL=true`),
   the prompt states that the file stays on this server and will be processed by
   the local model. Consent can be disabled with `MNEMO_ATTACHMENTS_ASK_CONSENT=false`.
@@ -249,7 +252,8 @@ the message it replies to:
   the thread memory and the answer's record keep the bare question and Mnemo's
   text answer. Later questions in the thread do not send the file again (asking
   about it again needs a new consent), and an answer about a file has no
-  Regenerate.
+  Regenerate. When the file or the message with it is deleted, Mnemo forgets the
+  answer about it, also when somebody else posted the file.
 
 Mnemo ignores other bots and its own messages, never reads a channel's
 history, and only answers in the channels it was given (narrow them further
@@ -486,7 +490,15 @@ thread is forgotten and Mnemo stops answering there without a mention) and what 
 2000 answers). A restart forgets them. When a message is deleted or edited
 while Mnemo is connected, Mnemo forgets that question and its answer, or the
 whole thread if it cannot tell which one it was or if it was the thread's first
-message; what the provider already received stays there. On disk there is only the day's token
+message. An answer that is still being written then is not posted, or not to its
+end: it could repeat what was deleted. The provider is not asked again for it
+either, for example after a tool's result or when it was busy the first time. When a question is edited while Mnemo
+works on it, the answer to the old words is thrown away and the question comes in
+once more as a new message would: in its new words, with the files it still has and a new consent for them, and within the
+[limits](#costs-and-limits). If it no longer mentions Mnemo (outside Mnemo's own
+threads), that is its end: the new words go nowhere and nothing is posted.
+After a second edit, or when an earlier message it builds on changed or went,
+Mnemo says so and asks for the question again. What the provider already received stays there. On disk there is only the day's token
 count (`budget.json` in `MNEMO_DATA_DIR`), without any content.
 
 **Logs** hold events, counts, model and tool names, and attachment sizes and MIME
@@ -567,7 +579,12 @@ Guards keep a busy channel or a curious member from running up a bill:
   default. Over the limit, Mnemo says how long to wait: privately for `/ask`
   and the buttons, and once per member and minute for mentions (further
   mentions in that minute are dropped quietly). Attachment questions count
-  twice: once for the consent prompt and once for the accepted answer.
+  twice: once for the consent prompt and once for the accepted answer. A
+  question edited while Mnemo answers it counts twice as well, about a file four
+  times (the new words need a new consent), and uses as much of the budget as two
+  questions: the first model call runs to its end and books what it used. An edit
+  that changes only spaces, line breaks or where Mnemo is mentioned changes
+  nothing.
 - **Daily budget**: 1,000,000 tokens per UTC day by default (about $0.10 to
   $0.15 a day on Haiku if it is used up with ordinary questions, and up to
   about $0.65 with prompts of more than 100,000 tokens, such as large PDFs:
@@ -816,7 +833,7 @@ The SDK comes from the npm registry, pinned to an exact version like every
 dependency here:
 
 ```json
-"@mnema-xyz/bot-sdk": "3.5.0"
+"@mnema-xyz/bot-sdk": "3.8.0"
 ```
 
 Each SDK version is published from

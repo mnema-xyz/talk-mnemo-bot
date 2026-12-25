@@ -38,7 +38,7 @@ function setup(over: Partial<BotSettings> = {}, budget = new Budget({ dailyToken
       },
     },
     setPresence: () => undefined,
-    rest: { addReaction: () => Promise.resolve(), removeReaction: () => Promise.resolve(), createMessage: (_c: string, body: Sent) => Promise.resolve(void posted.push(body)) },
+    rest: { addReaction: () => Promise.resolve(), removeReaction: () => Promise.resolve(), createMessage: (_c: string, body: Sent) => Promise.resolve({ id: `p${posted.push(body)}` }) },
   }) as unknown as Client
   const engine = new Engine({
     provider,
@@ -97,6 +97,8 @@ function fake(
   return { i: i as unknown as Interaction, sent }
 }
 
+/** The last message with a text; an edit that only takes old buttons away has none. */
+const lastText = (sent: Sent[]) => sent.findLast((m) => m.content !== undefined)
 const buttonsOf = (s: Sent | undefined) => (s?.components ?? []).flatMap((r) => r.components.map((c) => c.label))
 
 /** Runs /ask and returns the custom id of the Regenerate button, if any. */
@@ -183,6 +185,28 @@ describe('/details', () => {
   })
 })
 
+describe('after connecting', () => {
+  const ready = { user: { id: 'bot', username: 'mnemo' }, session_id: 's' }
+
+  it('shows its presence also when the commands could not be registered', async () => {
+    const t = setup()
+    const shown: unknown[] = []
+    Object.assign(t.events, { commands: { set: () => Promise.reject(new Error('503')) }, setPresence: (p: unknown) => shown.push(p) })
+    t.events.emit('ready', ready)
+    await new Promise((r) => setImmediate(r))
+    assert.equal(shown.length, 1)
+    assert.match(JSON.stringify(shown[0]), /Ask me: \/ask or @mention/)
+  })
+
+  it('registers its commands also when the presence could not be set', async () => {
+    const t = setup()
+    Object.assign(t.events, { setPresence: () => { throw new Error('closed') } })
+    t.events.emit('ready', ready)
+    await new Promise((r) => setImmediate(r))
+    assert.deepEqual(t.registered, [['ask', 'details']])
+  })
+})
+
 describe('regeneration limit', () => {
   it('lets the asker regenerate twice, then the button is gone', async () => {
     const t = setup()
@@ -191,12 +215,12 @@ describe('regeneration limit', () => {
 
     const r1 = fake({ customId: first.regen }, 'u1')
     await t.run(r1.i)
-    const second = r1.sent.at(-1)
+    const second = lastText(r1.sent)
     assert.deepEqual(buttonsOf(second), ['Regenerate', 'Follow up'])
     const regen2 = second?.components?.[0]?.components[0]
     const r2 = fake({ customId: regen2?.custom_id ?? regen2?.customId ?? '' }, 'u1')
     await t.run(r2.i)
-    const third = r2.sent.at(-1)
+    const third = lastText(r2.sent)
     assert.deepEqual(buttonsOf(third), ['Follow up'])
   })
 
@@ -205,7 +229,7 @@ describe('regeneration limit', () => {
     const first = await ask(t)
     const r1 = fake({ customId: first.regen ?? '' }, 'u1')
     await t.run(r1.i)
-    assert.deepEqual(buttonsOf(r1.sent.at(-1)), ['Follow up'])
+    assert.deepEqual(buttonsOf(lastText(r1.sent)), ['Follow up'])
     const stale = fake({ customId: first.regen ?? '' }, 'u1')
     await t.run(stale.i)
     assert.match(stale.sent[0]?.content ?? '', /too old/)
@@ -234,7 +258,7 @@ describe('regeneration limit', () => {
     const byAdmin = fake({ customId: first.regen ?? '' }, 'admin')
     await t.run(byAdmin.i)
     assert.ok(byAdmin.sent.some((m) => m.content?.startsWith('You asked')))
-    assert.deepEqual(buttonsOf(byAdmin.sent.at(-1)), ['Follow up'])
+    assert.deepEqual(buttonsOf(lastText(byAdmin.sent)), ['Follow up'])
   })
 
   it('lets a server administrator regenerate even when adminUserIds is empty', async () => {
@@ -243,7 +267,7 @@ describe('regeneration limit', () => {
     const byAdmin = fake({ customId: first.regen ?? '', permissions: Permissions.Administrator }, 'admin-member')
     await t.run(byAdmin.i)
     assert.ok(byAdmin.sent.some((m) => m.content?.startsWith('You asked')))
-    assert.deepEqual(buttonsOf(byAdmin.sent.at(-1)), ['Follow up'])
+    assert.deepEqual(buttonsOf(lastText(byAdmin.sent)), ['Follow up'])
   })
 
   it('keeps the original asker after an admin regenerates', async () => {
@@ -251,7 +275,7 @@ describe('regeneration limit', () => {
     const first = await ask(t)
     const byAdmin = fake({ customId: first.regen ?? '' }, 'admin')
     await t.run(byAdmin.i)
-    const next = byAdmin.sent.at(-1)?.components?.[0]?.components.find((c) => c.label === 'Regenerate')
+    const next = lastText(byAdmin.sent)?.components?.[0]?.components.find((c) => c.label === 'Regenerate')
     const asker = fake({ customId: next?.custom_id ?? next?.customId ?? '' }, 'u1')
     await t.run(asker.i)
     assert.ok(asker.sent.some((m) => m.content?.startsWith('You asked')))
@@ -268,7 +292,7 @@ describe('regeneration limit: forged ids, double clicks and the budget', () => {
       if (max === 1) {
         const r = fake({ customId: regen ?? '' }, 'u1')
         await t.run(r.i)
-        last = r.sent.at(-1)
+        last = lastText(r.sent)
       }
       const follow = last?.components?.[0]?.components.find((c) => c.label === 'Follow up')
       const forged = fake({ customId: (follow?.custom_id ?? follow?.customId ?? '').replace(':follow:', ':regen:') }, 'u1')

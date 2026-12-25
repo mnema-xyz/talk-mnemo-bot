@@ -400,9 +400,16 @@ describe('attachment types: refusals before the download', () => {
 })
 
 describe('fallback and reply references', () => {
-  it('falls back to "Reading attachments requires Talk 3.3 or newer." on 404', async () => {
+  it('says that the server is too old only when it is, and else that the file is not there', async () => {
+    // Talk 3.3 and newer; what bot.NotFound answers where the route is missing; a proxy in between.
+    assert.match(await refusalOn404({ message: 'media not found', code: 0 }), /could not find that file.*deleted/)
+    assert.equal(await refusalOn404({ message: '404: Not Found', code: 0 }), 'Reading attachments requires Talk 3.3 or newer.')
+    assert.match(await refusalOn404('<html>'), /could not find that file.*deleted/)
+  })
+
+  const refusalOn404 = async (body: unknown) => {
     const t = setupBot({ attachments: { enabled: true, maxBytes: 10 * 1024 * 1024, askConsent: false } }, {
-      download: () => Promise.reject(new NotFoundError({ status: 404, method: 'GET', path: '/api/bot/v1/media/att1', body: { message: 'not found' } })),
+      download: () => Promise.reject(new NotFoundError({ status: 404, method: 'GET', path: '/api/bot/v1/media/att1', body })),
     })
 
     await t.emitMessage({
@@ -420,8 +427,8 @@ describe('fallback and reply references', () => {
       }],
     })
 
-    assert.match(t.posted[0]?.content ?? '', /Reading attachments requires Talk 3\.3 or newer\./)
-  })
+    return textOf(t.posted[0])
+  }
 
   it('reads attachments from replied message if current message has none', async () => {
     const t = setupBot({ attachments: { enabled: true, maxBytes: 10 * 1024 * 1024, askConsent: false } }, {

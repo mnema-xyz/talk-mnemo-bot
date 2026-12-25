@@ -51,6 +51,11 @@ export interface AskInput {
   attachments?: MediaAttachment[] | undefined
   /** Set when `admit()` already let this question in. */
   admitted?: boolean
+  /** Asked before anything is sent, to the provider or a tool's service; false
+   * (the question was deleted or changed) ends the answer, which nobody posts
+   * then. A call that is already running ends by itself: only then is it known
+   * what it used, and a stopped one would be booked at its worst case. */
+  still?: () => boolean
 }
 
 export interface EngineDeps {
@@ -70,6 +75,7 @@ interface Conversation {
   context: string
   specs: ReturnType<typeof toolSpecs>
   turns: Turn[]
+  still: (() => boolean) | undefined
   /** Estimated tokens of the system prompt, the context and the tool specs. */
   fixedTokens: number
   /** Counted by the provider for a question with a PDF: the tokens of the
@@ -134,9 +140,10 @@ export class Engine {
       if (refused) return refused
     }
     const conv = this.conversation(input, question)
-    if (this.d.budget.limited && hasDocument(conv.turns)) conv.counted = await this.countDocument(conv)
+    if (this.d.budget.limited && hasDocument(conv.turns) && conv.still?.() !== false) conv.counted = await this.countDocument(conv)
     let text = ''
     for (let round = 0; round < MAX_ROUNDS; round++) {
+      if (conv.still?.() === false) break
       const step = await this.round(conv)
       if (step.kind === 'refused') return round === 0 || step.reason !== 'budget' ? step : this.answered(conv, text)
       text = step.text
@@ -158,7 +165,7 @@ export class Engine {
       { role: 'user', text: question, ...attachments },
     ]
     const fixedTokens = estimateTokens(JSON.stringify(specs)) + estimateTokens(system) + estimateTokens(context)
-    return { system, context, specs, turns, fixedTokens, usage: { inputTokens: 0, outputTokens: 0 }, costUsd: 0, toolsUsed: [] }
+    return { system, context, specs, turns, still: input.still, fixedTokens, usage: { inputTokens: 0, outputTokens: 0 }, costUsd: 0, toolsUsed: [] }
   }
 
   private request(conv: Conversation, timeoutMs: number): ChatRequest {
@@ -169,6 +176,7 @@ export class Engine {
       tools: conv.specs,
       maxOutputTokens: this.d.settings.maxOutputTokens,
       signal: AbortSignal.timeout(timeoutMs),
+      still: conv.still,
     }
   }
 
@@ -221,6 +229,7 @@ export class Engine {
     if (res.stop !== 'tool_use' || res.toolCalls.length === 0) {
       return { kind: 'done', text: res.stop === 'max_tokens' ? `${res.text.trimEnd()}…` : res.text }
     }
+    if (conv.still?.() === false) return { kind: 'done', text: res.text }
     conv.turns.push({ role: 'assistant', text: res.text, toolCalls: res.toolCalls, raw: res.raw })
     const results = await Promise.all(res.toolCalls.map((c) => this.callTool(c, conv.toolsUsed)))
     conv.turns.push({ role: 'tool', results })

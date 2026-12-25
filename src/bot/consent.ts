@@ -10,12 +10,27 @@ import type { BotSettings } from './settings.ts'
 /** The file a question is about, and whose message it came with. */
 export interface FoundAttachment {
   attachment: Attachment
+  /** The ids of the message it is on and its own: it goes with either. */
+  fileIds: string[]
   /** Who posted the message the file is on: the asker, or the author of the
    * message the question replies to. */
   ownerId: string
   ownerName: string
   /** Attachments on that message; Mnemo reads only the first. */
   total: number
+}
+
+const listedOn = (m: Message) => (m as { attachments?: Attachment[] }).attachments ?? []
+
+/** The files still on a message; a removed one stays listed, marked deleted. */
+export const attachmentsOf = (m: Message) => listedOn(m).filter((a) => !a.is_deleted)
+export const removedFrom = (m: Message) => listedOn(m).filter((a) => a.is_deleted).map((a) => a.id)
+
+/** The first attachment of a message, with its author. */
+export function foundOn(m: Message): FoundAttachment | undefined {
+  const all = attachmentsOf(m)
+  const attachment = all[0]
+  return attachment ? { attachment, fileIds: [m.id, attachment.id], ownerId: m.user_id, ownerName: m.display_name || m.username || 'someone', total: all.length } : undefined
 }
 
 /** A file name as it goes into the prompt: one line, short, no code marks. */
@@ -48,6 +63,10 @@ export function consentSubject(found: FoundAttachment, askerId: string): string 
 /** What the prompt says once it can no longer be answered. */
 export const EXPIRED_TEXT = 'This question has expired, so I did not look at the file. Ask me again if you still want me to check it.'
 
+/** What the prompt says when there is nothing left to answer or look at; it
+ * no longer names the file. */
+export const DELETED_TEXT = 'The question or the file was deleted or changed, so I did not look at the file.'
+
 export interface ConsentRecord {
   askerId: string
   /** As shownMemberName gives it. */
@@ -55,10 +74,10 @@ export interface ConsentRecord {
   channelId: string
   threadId?: string | undefined
   message: Message
-  attachment: Attachment
+  found: FoundAttachment
   classification: AttachmentClassification
-  consentMessageId?: string | undefined
-  timer?: NodeJS.Timeout | undefined
+  consentMessageId: string
+  timer: NodeJS.Timeout
 }
 
 /** How long a consent prompt can be answered. */
@@ -87,14 +106,23 @@ export class Consents {
 
   /** Closes a prompt: its buttons no longer answer. */
   drop(consentId: string, consent: ConsentRecord): void {
-    if (consent.timer) clearTimeout(consent.timer)
+    clearTimeout(consent.timer)
     this.open.delete(consentId)
   }
 
-  /** A question that was deleted, or whose thread was, can no longer be
-   * accepted. */
+  /** A prompt ends with the question, its thread, the file, the message with
+   * the file and the prompt itself. */
   messageDeleted(messageId: string): void {
-    this.open.deleteWhere((c) => c.message.id === messageId || c.threadId === messageId)
+    for (const [consentId, c] of this.open.entries()) {
+      if (![c.message.id, c.threadId, ...c.found.fileIds, c.consentMessageId].includes(messageId)) continue
+      this.drop(consentId, c)
+      if (messageId !== c.consentMessageId) this.close(c.channelId, c.consentMessageId, DELETED_TEXT)
+    }
+  }
+
+  /** The prompt says why it can no longer be answered. */
+  private close(channelId: string, promptId: string, content: string): void {
+    void this.client.rest.editMessage(channelId, promptId, { content, components: [] }).catch(() => undefined)
   }
 
   /** An accepted question is asked in its current words. */
@@ -106,10 +134,9 @@ export class Consents {
   }
 
   /** Posts the prompt with Yes and No; after CONSENT_MS its buttons go and
-   * it says that it expired. */
-  async ask(m: Message, threadId: string | undefined, where: Where, found: FoundAttachment, classification: AttachmentClassification): Promise<void> {
+   * it says that it expired. Returns the prompt's message id. */
+  async ask(m: Message, threadId: string | undefined, where: Where, found: FoundAttachment, classification: AttachmentClassification): Promise<string> {
     const consentId = randomBytes(9).toString('base64url')
-    const { attachment } = found
     const sentMsg = await this.client.rest.createMessage(m.channel_id, {
       content: `${consentSubject(found, m.user_id)} ${consentPromptText(classification, this.shownProvider(), this.isLocal())}`,
       ...where,
@@ -118,9 +145,7 @@ export class Consents {
     })
     const timer = setTimeout(() => {
       this.open.delete(consentId)
-      if (sentMsg.id) {
-        void this.client.rest.editMessage(m.channel_id, sentMsg.id, { content: EXPIRED_TEXT, components: [] }).catch(() => undefined)
-      }
+      this.close(m.channel_id, sentMsg.id, EXPIRED_TEXT)
     }, CONSENT_MS)
     timer.unref()
     this.open.set(consentId, {
@@ -129,11 +154,12 @@ export class Consents {
       channelId: m.channel_id,
       threadId,
       message: m,
-      attachment,
+      found,
       classification,
       consentMessageId: sentMsg.id,
       timer,
     })
+    return sentMsg.id
   }
 
   /** The provider as the prompt names it. */

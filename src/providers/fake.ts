@@ -17,7 +17,7 @@ export function fakeProvider(steps: FakeStep[] = []): Provider & { requests: Cha
     model: 'fake-model',
     requests,
     chat(req: ChatRequest): Promise<ChatResponse> {
-      requests.push(structuredClone({ ...req, signal: undefined }) as unknown as ChatRequest)
+      requests.push(structuredClone({ ...req, signal: undefined, still: undefined }) as unknown as ChatRequest)
       const step = steps.length > 0 ? steps[Math.min(i, steps.length - 1)] : undefined
       i++
       const partial = typeof step === 'function' ? step(req) : (step ?? echo(req))

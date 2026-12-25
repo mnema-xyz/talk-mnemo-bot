@@ -39,6 +39,13 @@ export function makeStream(chunks: Uint8Array[]): ReadableStream<Uint8Array> {
   })
 }
 
+/** Until the bot has nothing left to do, not for a time: reading an image
+ * takes as long as the machine needs. */
+async function idle(bot: MnemoBot): Promise<void> {
+  const { inFlight } = bot as unknown as { inFlight: Set<Promise<void>> }
+  while (inFlight.size > 0) await Promise.allSettled([...inFlight])
+}
+
 export function setupBot(
   overSettings: Partial<BotSettings> = {},
   clientMocks: {
@@ -110,11 +117,11 @@ export function setupBot(
 
   const run = (i: object) => {
     events.emit('interactionCreate', i)
-    return new Promise<void>((resolve) => setTimeout(resolve, 30))
+    return idle(bot)
   }
   const emitMessage = (m: object) => {
     events.emit('messageCreate', m)
-    return new Promise<void>((resolve) => setTimeout(resolve, 50))
+    return idle(bot)
   }
 
   return { bot, events, posted, edits, downloadCalls, provider, run, emitMessage }

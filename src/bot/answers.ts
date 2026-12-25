@@ -22,14 +22,17 @@ export interface AnswerRecord {
   ephemeral: boolean
   /** How many times this question was regenerated to get this answer. */
   regenerations: number
-  /** The question came with a file, which is not kept: the answer cannot be
+  /** As in HistoryTurn. The file itself is not kept: the answer cannot be
    * regenerated. */
-  withFile?: boolean | undefined
+  fileIds?: string[] | undefined
   details: AnswerDetails
 }
 
 const MAX_ANSWERS = 2000
 const DAY_MS = 24 * 3600_000
+
+/** The id of an answer, for its buttons; it is kept under it once posted. */
+export const newAnswerId = (): string => randomBytes(9).toString('base64url')
 
 export class AnswerStore {
   private readonly answers = new LruMap<AnswerRecord>(MAX_ANSWERS, DAY_MS)
@@ -82,12 +85,11 @@ export class AnswerStore {
     return row.length > 0 ? [actionRow(...row)] : undefined
   }
 
-  /** Keeps what the buttons need; refusals (limits, budget) get no buttons. */
-  remember(result: AskResult, r: Omit<AnswerRecord, 'answer' | 'details'>): string | undefined {
-    if (result.kind !== 'answer') return undefined
-    const id = randomBytes(9).toString('base64url')
+  /** Keeps what the buttons and /details need. Call it once the answer is
+   * posted: before, there is nothing they could be about. */
+  remember(id: string, result: Extract<AskResult, { kind: 'answer' }>, r: Omit<AnswerRecord, 'answer' | 'details'>): void {
     const context = r.history.length === 0 ? 'none' : r.threadId ? 'thread' : 'follow-up'
-    const details = detailsFrom(result, r.history.length, context, this.s.sendDisplayName, result.costUsd, r.withFile === true)
+    const details = detailsFrom(result, r.history.length, context, this.s.sendDisplayName, result.costUsd, r.fileIds !== undefined)
     this.answers.set(id, { ...r, answer: result.text, details })
     if (!r.ephemeral) this.lastAnswer.set(r.channelId, id)
     this.log.info('answer_details', {
@@ -104,6 +106,5 @@ export class AnswerStore {
       history_turns: details.historyTurns,
       regenerations: r.regenerations,
     })
-    return id
   }
 }

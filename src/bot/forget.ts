@@ -11,6 +11,10 @@ const cameFrom = (t: HistoryTurn, messageId: string): boolean => t.messageIds?.i
 /** What happened to a message; an edit is known by the hash of its text. */
 type Change = { deleted: true } | { deleted: false; hash: string }
 
+/** Whether two texts ask the same: line breaks and spaces do not count. */
+export const sameWords = (a: string, b: string): boolean => squashed(a) === squashed(b)
+const squashed = (text: string): string => text.replace(/\s+/g, ' ').trim()
+
 const hashOf = (text: string): string => createHash('sha256').update(text).digest('base64')
 
 export class Forgetter {
@@ -28,8 +32,8 @@ export class Forgetter {
     this.consents = consents
   }
 
-  /** Runs fn; an edit meanwhile changes the message, so that a question
-   * still waiting is asked in its current words. */
+  /** Runs fn; an edit meanwhile changes the message, so that a question is
+   * always judged and asked as it is now: words, mentions and files. */
   async whileOpen(m: Message, fn: () => Promise<void>): Promise<void> {
     this.open.set(m.id, m)
     try {
@@ -39,10 +43,21 @@ export class Forgetter {
     }
   }
 
+  /** Files taken off a message that stays: what was said about them goes. */
+  filesRemoved(ids: string[]): void {
+    for (const id of ids) {
+      if (this.wasDeleted(id)) continue
+      this.changed.set(id, { deleted: true })
+      this.consents.messageDeleted(id)
+      this.forgetFile(id)
+    }
+  }
+
   deleted(e: MessageDeleteEvent): void {
     this.changed.set(e.id, { deleted: true })
     this.consents.messageDeleted(e.id)
     this.forget(e.id, e.parent_id ?? e.id)
+    this.forgetFile(e.id)
     if (e.parent_id) return
     // Its replies went with it, and only this message is announced.
     this.threads.delete(e.id)
@@ -55,12 +70,12 @@ export class Forgetter {
     if (!m.is_edited || m.is_bot || this.wasDeleted(m.id)) return
     this.consents.messageEdited(m)
     const open = this.open.get(m.id)
-    if (open) open.content = m.content
+    if (open) Object.assign(open, m)
     const threadId = m.parent_id ?? m.id
     const turn = this.threads.get(threadId)?.find((t) => t.role === 'user' && cameFrom(t, m.id))
     const last = this.changed.get(m.id)
-    const hash = hashOf(question)
-    if (turn ? turn.text === question : last?.deleted === false && last.hash === hash) return
+    const hash = hashOf(squashed(question))
+    if (turn ? sameWords(turn.text, question) : last?.deleted === false && last.hash === hash) return
     this.changed.set(m.id, { deleted: false, hash })
     this.forget(m.id, threadId)
   }
@@ -71,11 +86,21 @@ export class Forgetter {
   }
 
   /** Call before an answer is written; the result says afterwards whether
-   * everything it is based on is still as it was, so that it may be kept. */
-  watch(threadId: string | undefined, messageIds: string[]): () => boolean {
+   * everything it is based on is still as it was, so that it may be posted
+   * and kept, and that none of its parts posted so far was deleted: that can
+   * be announced before the post returns the part's id. */
+  watch(threadId: string | undefined, messageIds: string[], fileIds: string[] = []): (posted?: string[]) => boolean {
     const before = threadId ? this.threads.get(threadId) : undefined
     const marks = messageIds.map((id) => this.changed.get(id))
-    return () => !this.wasDeleted(threadId) && messageIds.every((id, n) => this.changed.get(id) === marks[n]) && (!threadId || this.threads.get(threadId) === before)
+    return (posted = []) => !this.wasDeleted(threadId, ...fileIds, ...posted) && messageIds.every((id, n) => this.changed.get(id) === marks[n]) && (!threadId || this.threads.get(threadId) === before)
+  }
+
+  /** Forgets what was said about a file that went, or whose message did, in
+   * whichever thread that was. */
+  private forgetFile(id: string): void {
+    const about = (t: HistoryTurn) => t.fileIds?.includes(id) === true
+    for (const [threadId, turns] of this.threads.entries()) if (turns.some(about)) this.threads.replace(threadId, turns.filter((t) => !about(t)))
+    this.answers.forget((r) => r.fileIds?.includes(id) === true || r.history.some(about))
   }
 
   /** Forgets the question and answer the message belongs to, or the whole

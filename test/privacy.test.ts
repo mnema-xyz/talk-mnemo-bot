@@ -1,70 +1,8 @@
-// Who sees an answer, and what is forgotten with a deleted or edited message:
-// the bot with the SDK's real Interaction over a REST
-// stub that records what goes to the server.
+// Who sees an answer, and what is forgotten with a deleted or edited message.
 import assert from 'node:assert/strict'
-import { EventEmitter } from 'node:events'
 import { describe, it } from 'node:test'
-import { Interaction, Permissions, type Client } from '@mnema-xyz/bot-sdk'
-import { MnemoBot } from '../src/bot/bot.ts'
-import { Engine } from '../src/engine/engine.ts'
-import { Budget, RateLimiter } from '../src/engine/limits.ts'
-import { silentLogger } from '../src/log.ts'
-import { fakeProvider } from '../src/providers/fake.ts'
-import { makeStream, SETTINGS } from './attachment-bot.ts'
-
-const EPHEMERAL = 64
-const READER = Permissions.ViewChannel
-const WRITER = Permissions.ViewChannel | Permissions.SendMessages
-const wait = () => new Promise((r) => setTimeout(r, 30))
-
-interface Call {
-  route: string
-  body: { type?: number; data?: { flags?: number }; content?: string }
-}
-
-function start(steps: Parameters<typeof fakeProvider>[0] = []) {
-  const calls: Call[] = []
-  const log = (route: string) => (...a: unknown[]) => {
-    calls.push({ route, body: a.at(-1) as Call['body'] })
-    return Promise.resolve({ id: `sent${calls.length}` })
-  }
-  const nothing = () => Promise.resolve()
-  const rest = { createInteractionResponse: log('callback'), editOriginalResponse: log('edit'), createFollowup: log('followup'), createMessage: log('message'), addReaction: nothing, removeReaction: nothing, downloadAttachment: () => Promise.resolve({ contentType: 'text/plain', size: 5, filename: 'a.txt', stream: makeStream([Buffer.from('hello')]) }) }
-  const events = new EventEmitter()
-  const client = Object.assign(events, { rest, commands: { set: nothing }, setPresence: () => undefined }) as unknown as Client
-  const budget = new Budget({ dailyTokens: 0, dailyCostUsd: 0, inputUsdPerMTok: 0, outputUsdPerMTok: 0 })
-  const provider = fakeProvider(steps)
-  const engine = new Engine({
-    provider, tools: [], budget, log: silentLogger, memberLimit: new RateLimiter(0, 1), channelLimit: new RateLimiter(0, 1),
-    settings: { persona: 'p', maxToolCalls: 0, maxOutputTokens: 256, providerTimeoutMs: 1000, toolTimeoutMs: 1000, sendDisplayName: false, userAgent: 't' },
-  })
-  const bot = new MnemoBot(client, engine, { ...SETTINGS, replyInThread: true }, silentLogger)
-  let n = 0
-  const send = async (user: string, permissions: bigint, over: object) => {
-    const member = { user: { id: user, username: user, display_name: user, avatar_url: '' }, permissions: permissions.toString() }
-    events.emit('interactionCreate', new Interaction({ id: `i${++n}`, token: 't', channel_id: 'c1', application_id: 'b', member, ...over } as never, rest as never))
-    await wait()
-  }
-  /** Whether the answer was announced as private; undefined without one. */
-  const answeredPrivately = () => {
-    const deferral = calls.find((c) => c.route === 'callback' && c.body.type === 5)
-    return deferral && deferral.body.data?.flags === EPHEMERAL
-  }
-  const emit = async (event: string, data: object) => {
-    events.emit(event, data)
-    await wait()
-  }
-  events.emit('ready', { user: { id: 'bot', username: 'mnemo', handle: 'mnemo' }, session_id: 's' })
-  /** What the provider got with the last question. */
-  const lastRequest = () => JSON.stringify(provider.requests.at(-1))
-  return { bot, calls, send, emit, provider, answeredPrivately, lastRequest }
-}
-
-const ask = (isPrivate: boolean) => ({ type: 2, data: { id: 'x', name: 'ask', options: [{ name: 'question', type: 3, value: 'Q' }, { name: 'private', type: 5, value: isPrivate }] } })
-const followUp = (calls: Call[], message: object) => {
-  const id = /mnemo:follow:([\w-]+)/.exec(JSON.stringify(calls))?.[1] ?? ''
-  return { type: 5, message, data: { custom_id: `mnemo:followup:${id}`, components: [{ type: 1, components: [{ type: 4, custom_id: 'question', value: 'And then?' }] }] } }
-}
+import { Permissions } from '@mnema-xyz/bot-sdk'
+import { ask, click, EPHEMERAL, followUp, message, READER, start, wait, WRITER } from './talk-bot.ts'
 
 describe('who sees the answer to a follow-up', () => {
   const cases = [
@@ -92,14 +30,6 @@ describe('who sees the answer to a follow-up', () => {
     assert.equal(after.answeredPrivately(), true)
   })
 })
-
-const message = (id: string, content: string, over: object = {}) => ({
-  id, channel_id: 'c1', user_id: 'anna', username: 'anna', display_name: 'anna', content, mentions: ['bot'], is_bot: false, is_edited: false, parent_id: 'root', ...over,
-})
-const click = (kind: string, calls: Call[]) => {
-  const id = new RegExp(`mnemo:${kind}:([\\w-]+)`).exec(JSON.stringify(calls))?.[1] ?? ''
-  return { type: 3, message: { id: 'answer' }, data: { custom_id: `mnemo:${kind}:${id}`, component_type: 2 } }
-}
 
 /** A thread with three questions; the second one has the text in question. */
 async function thread() {
@@ -182,9 +112,10 @@ describe('deleted and edited messages', () => {
 
 describe('messages deleted or edited while Mnemo is at work', () => {
   it('a question deleted or edited while it is answered is not kept', async () => {
-    for (const [event, data] of [
-      ['messageDelete', { id: 'm2', channel_id: 'c1', parent_id: 'root' }],
-      ['messageUpdate', message('m2', 'never mind', { is_edited: true })],
+    // An edited question is asked once more, in its new words.
+    for (const [event, data, requests] of [
+      ['messageDelete', { id: 'm2', channel_id: 'c1', parent_id: 'root' }, 3],
+      ['messageUpdate', message('m2', 'never mind', { is_edited: true }), 4],
     ] as const) {
       const t = start()
       await t.emit('messageCreate', message('root', '@mnemo first question', { parent_id: undefined }))
@@ -198,7 +129,7 @@ describe('messages deleted or edited while Mnemo is at work', () => {
       await t.emit('messageCreate', message('m2', 'the code is 4711'))
       await wait()
       await askAgain({ ...t, second: [] })
-      assert.equal(t.provider.requests.length, 3, event)
+      assert.equal(t.provider.requests.length, requests, event)
       assert.doesNotMatch(t.lastRequest(), /4711/, event)
     }
   })
