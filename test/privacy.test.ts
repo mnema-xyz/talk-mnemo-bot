@@ -112,9 +112,10 @@ describe('deleted and edited messages', () => {
 
 describe('messages deleted or edited while Mnemo is at work', () => {
   it('a question deleted or edited while it is answered is not kept', async () => {
-    for (const [event, data] of [
-      ['messageDelete', { id: 'm2', channel_id: 'c1', parent_id: 'root' }],
-      ['messageUpdate', message('m2', 'never mind', { is_edited: true })],
+    // An edited question is asked once more, in its new words.
+    for (const [event, data, requests] of [
+      ['messageDelete', { id: 'm2', channel_id: 'c1', parent_id: 'root' }, 3],
+      ['messageUpdate', message('m2', 'never mind', { is_edited: true }), 4],
     ] as const) {
       const t = start()
       await t.emit('messageCreate', message('root', '@mnemo first question', { parent_id: undefined }))
@@ -128,7 +129,7 @@ describe('messages deleted or edited while Mnemo is at work', () => {
       await t.emit('messageCreate', message('m2', 'the code is 4711'))
       await wait()
       await askAgain({ ...t, second: [] })
-      assert.equal(t.provider.requests.length, 3, event)
+      assert.equal(t.provider.requests.length, requests, event)
       assert.doesNotMatch(t.lastRequest(), /4711/, event)
     }
   })

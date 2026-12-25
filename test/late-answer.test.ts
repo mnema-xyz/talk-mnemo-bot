@@ -71,10 +71,10 @@ describe('a question deleted while it is answered', () => {
 })
 
 describe('an answer that builds on words deleted or edited away meanwhile', () => {
-  it('is not posted to an edited question; the asker is told and Mnemo stays in the thread', async () => {
+  it('is not posted when an earlier question was edited; the asker is told and Mnemo stays in the thread', async () => {
     const t = await thread()
-    whileAnswering(t, () => { t.fire('messageUpdate', message('m2', 'never mind', { is_edited: true })); })
-    await t.emit('messageCreate', message('m2', 'the code is 4711'))
+    whileAnswering(t, () => { t.fire('messageUpdate', { ...root('@mnemo never mind'), is_edited: true }) })
+    await t.emit('messageCreate', message('m2', 'which one was it?'))
     const [text, ...more] = textsOf(t.calls)
     assert.match(text ?? '', /changed while I was answering/)
     assert.deepEqual(more, [])

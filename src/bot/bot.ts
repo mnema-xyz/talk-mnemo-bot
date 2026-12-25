@@ -8,9 +8,8 @@ import type { AskResult, Engine } from '../engine/engine.ts'
 import { OncePerWindow } from '../engine/limits.ts'
 import { boundHistory, LruMap, type HistoryTurn } from '../engine/memory.ts'
 import type { Logger } from '../log.ts'
-import type { MediaAttachment } from '../providers/types.ts'
 import { AnswerStore, newAnswerId, type AnswerRecord } from './answers.ts'
-import { attachmentRefusal, convertFile, downloadFile, FILE_GONE, type ReaderDeps } from './attachment-reader.ts'
+import { attachmentRefusal, convertFile, downloadFile, FILE_GONE, type ReadAttachment, type ReaderDeps } from './attachment-reader.ts'
 import { classifyAttachment, type AttachmentClassification } from './attachments.ts'
 import { CHANGED_TEXT, NO_PINGS, post, react, Serial, stripMention, whereFor, type Where } from './chat.ts'
 import { commandsFor } from './commands.ts'
@@ -30,10 +29,10 @@ function foundOn(m: Message): FoundAttachment | undefined {
   return attachment ? { attachment, messageId: m.id, ownerId: m.user_id, ownerName: m.display_name || m.username || 'someone', total: all.length } : undefined
 }
 
-/** What the provider gets for a question about a file, once. */
-interface WithFile {
-  question: string
-  attachments?: MediaAttachment[] | undefined
+/** What the provider gets with a question about a file. */
+interface WithFile extends ReadAttachment {
+  /** The question when the message has no words. */
+  byDefault: string
   messageId: string
 }
 
@@ -180,7 +179,7 @@ export class MnemoBot {
     if (this.forgetter.wasDeleted(m.id, threadId)) return
     if (found) return this.onAttachment(m, threadId, where, found)
     if (await this.refusedInChannel(m, where)) return
-    await this.serial(threadId ?? m.id, () => this.sendAnswer(m, threadId, this.stripMention(m.content)))
+    await this.serial(threadId ?? m.id, () => this.sendAnswer(m, threadId))
   }
 
   private async onAttachment(m: Message, threadId: string | undefined, where: Where, found: FoundAttachment): Promise<void> {
@@ -278,34 +277,50 @@ export class MnemoBot {
     }
     if (!read) return
 
-    const question = this.stripMention(m.content) || (classification.type === 'image' ? 'Describe this image.' : 'Describe this file.')
-    const withFile = read.textPrefix ? `${read.textPrefix}\n\n${question}` : question
-    await this.sendAnswer(m, threadId, question, { question: withFile, attachments: read.attachments, messageId: found.messageId })
+    const byDefault = classification.type === 'image' ? 'Describe this image.' : 'Describe this file.'
+    await this.sendAnswer(m, threadId, { ...read, byDefault, messageId: found.messageId })
   }
 
   /** Answers a question. With a file, the provider gets the question with the
-   * file once; the thread and the answer's record keep only the question. A
-   * question deleted meanwhile is not asked, or gets no answer; if it was
-   * edited, or the conversation it builds on changed while the answer was
-   * written, the asker is told instead: the answer may repeat what is gone. */
-  private async sendAnswer(m: Message, threadId: string | undefined, question: string, file?: WithFile): Promise<void> {
-    // With the first message of its thread, Talk removed this one as well.
+   * file; the thread and the answer's record keep only the question. A
+   * question deleted meanwhile is not asked, or gets no answer. One edited
+   * meanwhile is asked once more in its new words, as a new question for the
+   * limits. */
+  private async sendAnswer(m: Message, threadId: string | undefined, file?: WithFile): Promise<void> {
     if (this.forgetter.wasDeleted(m.id, threadId)) return
-    const known = threadId ? this.threads.get(threadId) : undefined
-    const unchanged = this.forgetter.watch(threadId, [m.id], file?.messageId)
-    const history = known ?? []
-    const follow = threadId !== undefined && (threadId === m.id || known !== undefined)
     await react(this.client, m, true)
     try {
-      if (this.forgetter.wasDeleted(m.id, threadId)) return
-      const askerName = m.display_name || m.username
-      const asked = file?.question ?? question
-      const result = await this.engine.ask({ question: asked, history, userId: m.user_id, channelId: m.channel_id, askerName, attachments: file?.attachments, admitted: true, still: unchanged })
-      const turns = await this.postAnswer(m, { question, history, threadId, fileMessageId: file?.messageId }, result, unchanged)
-      if (follow && result.kind === 'answer') this.keep(threadId, turns)
+      const edited = await this.answerOnce(m, threadId, file, true)
+      if (edited && !(await this.refusedInChannel(m, whereFor(m, threadId)))) await this.answerOnce(m, threadId, file, false)
     } finally {
       await react(this.client, m, false)
     }
+  }
+
+  /** One try. Returns true, with nothing posted, when the question was edited
+   * and may be asked again. Without that, or when the conversation it builds
+   * on changed, the asker is told: the answer may repeat what is gone. */
+  private async answerOnce(m: Message, threadId: string | undefined, file: WithFile | undefined, mayRepeat: boolean): Promise<boolean> {
+    // With the first message of its thread, Talk removed this one as well.
+    if (this.forgetter.wasDeleted(m.id, threadId)) return false
+    const known = threadId ? this.threads.get(threadId) : undefined
+    const unchanged = this.forgetter.watch(threadId, [m.id], file?.messageId)
+    const stop = this.forgetter.untilEdited(m.id)
+    const history = known ?? []
+    const follow = threadId !== undefined && (threadId === m.id || known !== undefined)
+    const { question, asked } = this.wordsOf(m, file)
+    const askerName = m.display_name || m.username
+    const result = await this.engine.ask({ question: asked, history, userId: m.user_id, channelId: m.channel_id, askerName, attachments: file?.attachments, admitted: true, still: unchanged, stop })
+    if (stop.aborted && mayRepeat) return !this.forgetter.wasDeleted(m.id, threadId)
+    const turns = await this.postAnswer(m, { question, history, threadId, fileMessageId: file?.messageId }, result, unchanged)
+    if (follow && (result.kind === 'answer' || stop.aborted)) this.keep(threadId, turns)
+    return false
+  }
+
+  /** The question as it reads now, and as the provider gets it. */
+  private wordsOf(m: Message, file: WithFile | undefined): { question: string; asked: string } {
+    const question = this.stripMention(m.content) || (file?.byDefault ?? '')
+    return { question, asked: file?.textPrefix ? `${file.textPrefix}\n\n${question}` : question }
   }
 
   /** Posts the answer with its buttons, keeps it and returns the conversation

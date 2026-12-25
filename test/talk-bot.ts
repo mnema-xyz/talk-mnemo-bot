@@ -7,6 +7,7 @@ import { Engine } from '../src/engine/engine.ts'
 import { Budget, RateLimiter } from '../src/engine/limits.ts'
 import { silentLogger } from '../src/log.ts'
 import { fakeProvider } from '../src/providers/fake.ts'
+import type { Tool } from '../src/tools/types.ts'
 import { makeStream, SETTINGS } from './attachment-bot.ts'
 
 export const EPHEMERAL = 64
@@ -30,7 +31,7 @@ type Route = 'getMessage' | 'callback' | 'edit' | 'followup' | 'message' | 'edit
  * answer has; it may throw instead. */
 export type Hooks = Partial<Record<Route, (id: string, body: Call['body']) => unknown>>
 
-export function start(steps: Parameters<typeof fakeProvider>[0] = [], hooks: Hooks = {}, settings: Partial<BotSettings> = {}) {
+export function start(steps: Parameters<typeof fakeProvider>[0] = [], hooks: Hooks = {}, settings: Partial<BotSettings> = {}, limits: { member?: number; tokens?: number; tools?: Tool[] } = {}) {
   const calls: Call[] = []
   let ids = 0
   const log = (route: Route) => async (...a: unknown[]) => {
@@ -50,11 +51,11 @@ export function start(steps: Parameters<typeof fakeProvider>[0] = [], hooks: Hoo
   } }
   const events = new EventEmitter()
   const client = Object.assign(events, { rest, commands: { set: nothing }, setPresence: () => undefined }) as unknown as Client
-  const budget = new Budget({ dailyTokens: 0, dailyCostUsd: 0, inputUsdPerMTok: 0, outputUsdPerMTok: 0 })
+  const budget = new Budget({ dailyTokens: limits.tokens ?? 0, dailyCostUsd: 0, inputUsdPerMTok: 0, outputUsdPerMTok: 0 })
   const provider = fakeProvider(steps)
   const engine = new Engine({
-    provider, tools: [], budget, log: silentLogger, memberLimit: new RateLimiter(0, 1), channelLimit: new RateLimiter(0, 1),
-    settings: { persona: 'p', maxToolCalls: 0, maxOutputTokens: 256, providerTimeoutMs: 1000, toolTimeoutMs: 1000, sendDisplayName: false, userAgent: 't' },
+    provider, tools: limits.tools ?? [], budget, log: silentLogger, memberLimit: new RateLimiter(limits.member ?? 0, 60_000), channelLimit: new RateLimiter(0, 1),
+    settings: { persona: 'p', maxToolCalls: limits.tools?.length ?? 0, maxOutputTokens: 256, providerTimeoutMs: 1000, toolTimeoutMs: 1000, sendDisplayName: false, userAgent: 't' },
   })
   const bot = new MnemoBot(client, engine, { ...SETTINGS, replyInThread: true, ...settings }, silentLogger)
   let n = 0
@@ -77,7 +78,7 @@ export function start(steps: Parameters<typeof fakeProvider>[0] = [], hooks: Hoo
   events.emit('ready', { user: { id: 'bot', username: 'mnemo', handle: 'mnemo' }, session_id: 's' })
   /** What the provider got with the last question. */
   const lastRequest = () => JSON.stringify(provider.requests.at(-1))
-  return { bot, calls, send, emit, fire, provider, answeredPrivately, lastRequest }
+  return { bot, budget, calls, send, emit, fire, provider, answeredPrivately, lastRequest }
 }
 
 export const ask = (isPrivate: boolean) => ({ type: 2, data: { id: 'x', name: 'ask', options: [{ name: 'question', type: 3, value: 'Q' }, { name: 'private', type: 5, value: isPrivate }] } })

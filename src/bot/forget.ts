@@ -21,6 +21,8 @@ export class Forgetter {
   private readonly changed = new LruMap<Change>(10_000, 24 * 3600_000)
   /** Questions being answered, or waiting for their turn. */
   private readonly open = new Map<string, Message>()
+  /** What stops the running call of an open question. */
+  private readonly running = new Map<string, AbortController>()
 
   constructor(threads: LruMap<HistoryTurn[]>, answers: AnswerStore, consents: Consents) {
     this.threads = threads
@@ -36,7 +38,15 @@ export class Forgetter {
       await fn()
     } finally {
       this.open.delete(m.id)
+      this.running.delete(m.id)
     }
+  }
+
+  /** Aborts at the next edit of an open question. */
+  untilEdited(messageId: string): AbortSignal {
+    const stop = new AbortController()
+    this.running.set(messageId, stop)
+    return stop.signal
   }
 
   deleted(e: MessageDeleteEvent): void {
@@ -64,6 +74,7 @@ export class Forgetter {
     if (turn ? turn.text === question : last?.deleted === false && last.hash === hash) return
     this.changed.set(m.id, { deleted: false, hash })
     this.forget(m.id, threadId)
+    this.running.get(m.id)?.abort()
   }
 
   /** Whether any of these messages was deleted. */
