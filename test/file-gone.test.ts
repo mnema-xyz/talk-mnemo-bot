@@ -36,7 +36,7 @@ describe('an open consent prompt', () => {
       await t.emit('messageDelete', gone(id))
       assert.equal(t.bot.stats().consents, 0)
       assert.equal(edits(t.calls).length, 1)
-      assert.match(edits(t.calls)[0]?.content ?? '', /was deleted, so I did not look at the file/)
+      assert.match(edits(t.calls)[0]?.content ?? '', /was deleted or changed, so I did not look at the file/)
       assert.deepEqual(edits(t.calls)[0]?.components, [])
       t.calls.length = 0
       await t.send('anna', WRITER, t.yes)

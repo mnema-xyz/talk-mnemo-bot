@@ -140,7 +140,7 @@ export class Engine {
       if (refused) return refused
     }
     const conv = this.conversation(input, question)
-    if (this.d.budget.limited && hasDocument(conv.turns)) conv.counted = await this.countDocument(conv)
+    if (this.d.budget.limited && hasDocument(conv.turns) && input.still?.() !== false) conv.counted = await this.countDocument(conv)
     let text = ''
     for (let round = 0; round < MAX_ROUNDS; round++) {
       if (input.still?.() === false) break

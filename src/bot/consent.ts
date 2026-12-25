@@ -50,9 +50,9 @@ export function consentSubject(found: FoundAttachment, askerId: string): string 
 /** What the prompt says once it can no longer be answered. */
 export const EXPIRED_TEXT = 'This question has expired, so I did not look at the file. Ask me again if you still want me to check it.'
 
-/** What the prompt says when there is nothing left to look at; it no longer
- * names the file. */
-export const DELETED_TEXT = 'The question or the file was deleted, so I did not look at the file.'
+/** What the prompt says when there is nothing left to answer or look at; it
+ * no longer names the file. */
+export const DELETED_TEXT = 'The question or the file was deleted or changed, so I did not look at the file.'
 
 export interface ConsentRecord {
   askerId: string

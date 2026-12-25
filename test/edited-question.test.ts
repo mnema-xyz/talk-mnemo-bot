@@ -3,9 +3,8 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { z } from 'zod'
-import { ProviderError, type ChatResponse } from '../src/providers/types.ts'
 import { defineTool } from '../src/tools/types.ts'
-import { click, FILE, message, start, WRITER, type Call } from './talk-bot.ts'
+import { hang, message, start, type Call } from './talk-bot.ts'
 
 type Bot = ReturnType<typeof start>
 const OLD = '@mnemo the code is 4711'
@@ -13,27 +12,6 @@ const root = message('q1', OLD, { parent_id: undefined })
 const texts = (calls: Call[]) => calls.flatMap((c) => (c.route === 'message' ? [c.body.content ?? ''] : []))
 const edit = (t: Bot, content: string, over: object = {}) => { t.fire('messageUpdate', { ...root, content, is_edited: true, ...over }) }
 const CHANGED = /changed while I was answering/
-
-/** The calls with these numbers (from 1) run until they are stopped, as a real
- * provider's do; `then` happens once such a call runs, and may let it finish. */
-function hang(t: Bot, then: Record<number, () => unknown>) {
-  const chat = t.provider.chat.bind(t.provider)
-  const stopped: number[] = []
-  t.provider.chat = async (req) => {
-    const answer = chat(req)
-    const n = t.provider.requests.length
-    const act = then[n]
-    if (!act) return answer
-    return new Promise<ChatResponse>((resolve, reject) => {
-      req.signal.addEventListener('abort', () => {
-        stopped.push(n)
-        reject(new ProviderError('the request was cancelled'))
-      })
-      setImmediate(() => { if (act() === 'finish') resolve(answer) })
-    })
-  }
-  return stopped
-}
 
 describe('a question edited while it is answered', () => {
   it('once: the call stops, and only the new words are answered and kept', async () => {
@@ -95,19 +73,6 @@ describe('a question edited while it is answered', () => {
     assert.match(t.lastRequest(), /the weather/)
     assert.doesNotMatch(t.lastRequest(), /4711|toolCalls/)
     assert.deepEqual(texts(t.calls), ['sunny'])
-  })
-
-  it('about a file: the accepted file goes with the new words', async () => {
-    const t = start()
-    await t.emit('messageCreate', { ...root, attachments: [FILE] })
-    const yes = click('consent_yes', t.calls)
-    t.calls.length = 0
-    hang(t, { 1: () => { edit(t, '@mnemo is it long?', { attachments: [FILE] }) } })
-    await t.send('anna', WRITER, yes)
-    assert.equal(t.provider.requests.length, 2)
-    assert.match(t.lastRequest(), /hello[^]*is it long/)
-    assert.doesNotMatch(t.lastRequest(), /4711/)
-    assert.equal(texts(t.calls).length, 1)
   })
 })
 

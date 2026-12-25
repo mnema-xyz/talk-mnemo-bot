@@ -217,7 +217,8 @@ the message it replies to:
   attachment of that message, and the prompt says so when there are more. Only
   the member who asked can answer. After 10 minutes the question expires: the
   buttons go and the prompt says it expired, so the asker knows to ask again. When
-  the question or the message with the file is deleted, the prompt closes at
+  the question or the message with the file is deleted, or the question is edited
+  so that it no longer mentions Mnemo, the prompt closes at
   once, no longer names the file, and nothing is read. If
   using a local model (`attachments.local: true` / `MNEMO_ATTACHMENTS_LOCAL=true`),
   the prompt states that the file stays on this server and will be processed by
@@ -492,8 +493,11 @@ whole thread if it cannot tell which one it was or if it was the thread's first
 message. An answer that is still being written then is not posted, or not to its
 end: it could repeat what was deleted. The provider is not asked again for it
 either, for example after a tool's result. A question edited while Mnemo works on
-it is asked once more in its new words (see [Costs and limits](#costs-and-limits));
-after a second edit, or when an earlier message it builds on changed or went,
+it is stopped and comes in once more as a new message would: in its new words,
+with the files it still has and a new consent for them, and within the
+[limits](#costs-and-limits). If it no longer mentions Mnemo (outside Mnemo's own
+threads), that is its end: the new words go nowhere and nothing is posted.
+After a second edit, or when an earlier message it builds on changed or went,
 Mnemo says so and asks for the question again. What the provider already received stays there. On disk there is only the day's token
 count (`budget.json` in `MNEMO_DATA_DIR`), without any content.
 
@@ -578,7 +582,8 @@ Guards keep a busy channel or a curious member from running up a bill:
   twice: once for the consent prompt and once for the accepted answer. A
   question edited while Mnemo answers it counts twice as well: the running
   model call is stopped and booked at its worst case (below), and the new words
-  are asked only if the limits and the budget allow another question.
+  are asked only if the limits and the budget allow another question. About a
+  file it counts four times, because the new words need a new consent.
 - **Daily budget**: 1,000,000 tokens per UTC day by default (about $0.10 to
   $0.15 a day on Haiku if it is used up with ordinary questions, and up to
   about $0.65 with prompts of more than 100,000 tokens, such as large PDFs:

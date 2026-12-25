@@ -30,8 +30,8 @@ export class Forgetter {
     this.consents = consents
   }
 
-  /** Runs fn; an edit meanwhile changes the message, so that a question
-   * still waiting is asked in its current words. */
+  /** Runs fn; an edit meanwhile changes the message, so that a question is
+   * always judged and asked as it is now: words, mentions and files. */
   async whileOpen(m: Message, fn: () => Promise<void>): Promise<void> {
     this.open.set(m.id, m)
     try {
@@ -66,11 +66,12 @@ export class Forgetter {
     if (!m.is_edited || m.is_bot || this.wasDeleted(m.id)) return
     this.consents.messageEdited(m)
     const open = this.open.get(m.id)
-    if (open) open.content = m.content
+    if (open) Object.assign(open, m)
     const threadId = m.parent_id ?? m.id
     const turn = this.threads.get(threadId)?.find((t) => t.role === 'user' && cameFrom(t, m.id))
     const last = this.changed.get(m.id)
-    const hash = hashOf(question)
+    // The whole text: taking only the mention out is a change as well.
+    const hash = hashOf(m.content)
     if (turn ? turn.text === question : last?.deleted === false && last.hash === hash) return
     this.changed.set(m.id, { deleted: false, hash })
     this.forget(m.id, threadId)

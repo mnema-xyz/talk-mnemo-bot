@@ -7,6 +7,7 @@ import { Engine } from '../src/engine/engine.ts'
 import { Budget, RateLimiter } from '../src/engine/limits.ts'
 import { silentLogger } from '../src/log.ts'
 import { fakeProvider } from '../src/providers/fake.ts'
+import { ProviderError, type ChatResponse } from '../src/providers/types.ts'
 import type { Tool } from '../src/tools/types.ts'
 import { makeStream, SETTINGS } from './attachment-bot.ts'
 
@@ -26,7 +27,7 @@ export interface Call {
   body: { type?: number; data?: { flags?: number }; content?: string }
 }
 
-type Route = 'getMessage' | 'callback' | 'edit' | 'followup' | 'message' | 'editMessage' | 'download'
+type Route = 'addReaction' | 'getMessage' | 'callback' | 'edit' | 'followup' | 'message' | 'editMessage' | 'download'
 /** Runs before the server's answer to a request comes back, with the id that
  * answer has; it may throw instead. */
 export type Hooks = Partial<Record<Route, (id: string, body: Call['body']) => unknown>>
@@ -45,7 +46,7 @@ export function start(steps: Parameters<typeof fakeProvider>[0] = [], hooks: Hoo
   const rest = { createInteractionResponse: log('callback'), editOriginalResponse: log('edit'), createFollowup: log('followup'), createMessage: log('message'), editMessage: log('editMessage'), getMessage: async (_c: string, id: string) => {
     await hooks.getMessage?.(id, {})
     return { ...message(id, 'look', { parent_id: undefined, user_id: 'bob', username: 'bob', display_name: 'Bob' }), attachments: [FILE] }
-  }, addReaction: nothing, removeReaction: nothing, downloadAttachment: async (id: string) => {
+  }, addReaction: async (_c: string, id: string) => { await hooks.addReaction?.(id, {}) }, removeReaction: nothing, downloadAttachment: async (id: string) => {
     await hooks.download?.(id, {})
     return { contentType: 'text/plain', size: 5, filename: 'a.txt', stream: makeStream([Buffer.from('hello')]) }
   } }
@@ -93,4 +94,25 @@ export const message = (id: string, content: string, over: object = {}) => ({
 export const click = (kind: string, calls: Call[]) => {
   const id = new RegExp(`mnemo:${kind}:([\\w-]+)`).exec(JSON.stringify(calls))?.[1] ?? ''
   return { type: 3, message: { id: 'answer' }, data: { custom_id: `mnemo:${kind}:${id}`, component_type: 2 } }
+}
+
+/** The calls with these numbers (from 1) run until they are stopped, as a real
+ * provider's do; `then` happens once such a call runs, and may let it finish. */
+export function hang(t: ReturnType<typeof start>, then: Record<number, () => unknown>) {
+  const chat = t.provider.chat.bind(t.provider)
+  const stopped: number[] = []
+  t.provider.chat = async (req) => {
+    const answer = chat(req)
+    const n = t.provider.requests.length
+    const act = then[n]
+    if (!act) return answer
+    return new Promise<ChatResponse>((resolve, reject) => {
+      req.signal.addEventListener('abort', () => {
+        stopped.push(n)
+        reject(new ProviderError('the request was cancelled'))
+      })
+      setImmediate(() => { if (act() === 'finish') resolve(answer) })
+    })
+  }
+  return stopped
 }
