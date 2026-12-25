@@ -11,7 +11,7 @@ const THINKING = '👀'
 
 /** Instead of an answer that may repeat words deleted or edited away while it
  * was written. */
-export const CHANGED_TEXT = 'The question, or something it builds on, was deleted or changed while I was answering, so I did not post the answer. Ask me again.'
+export const CHANGED_TEXT = 'The question, or something it builds on, was deleted or changed while I was answering, so I did not finish the answer. Ask me again.'
 
 /** A reply in a thread, or a reply to a message. */
 export type Where = { parent_id: string } | { message_reference: { message_id: string } }
@@ -24,21 +24,23 @@ export function whereFor(m: Message, threadId: string | undefined): Where {
 }
 
 /** Posts text in as many messages as it needs; the buttons go under the last.
- * Returns the ids of the messages. */
-export async function post(client: Client, channelId: string, text: string, components: Buttons | undefined, where: Where): Promise<string[]> {
-  const ids: string[] = []
+ * `sent` gets the id of each message as soon as it is known, and `still` is
+ * asked before each: once it says no, the rest is not posted. Returns whether
+ * everything was posted. */
+export async function post(client: Client, channelId: string, text: string, components: Buttons | undefined, where: Where, sent: string[] = [], still: () => boolean = () => true): Promise<boolean> {
   const parts = splitMessage(text)
   for (const [n, content] of parts.entries()) {
+    if (!still()) return false
     const last = n === parts.length - 1
-    const sent = await client.rest.createMessage(channelId, {
+    const message = await client.rest.createMessage(channelId, {
       content,
       ...(n === 0 || 'parent_id' in where ? where : {}),
       ...(last && components ? { components } : {}),
       allowed_mentions: NO_PINGS,
     })
-    ids.push(sent.id)
+    sent.push(message.id)
   }
-  return ids
+  return true
 }
 
 export async function react(client: Client, m: Message, on: boolean): Promise<void> {

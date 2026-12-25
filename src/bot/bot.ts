@@ -293,19 +293,18 @@ export class MnemoBot {
   }
 
   /** Posts the answer with its buttons, keeps it and returns the conversation
-   * with it, or undefined when what it builds on is gone or changed. */
-  private async postAnswer(m: Message, q: Asked, result: AskResult, unchanged: () => boolean): Promise<HistoryTurn[] | undefined> {
-    if (this.forgetter.wasDeleted(m.id, q.threadId)) return undefined
+   * with it, or undefined when it, or what it builds on, is gone or changed. */
+  private async postAnswer(m: Message, q: Asked, result: AskResult, unchanged: (posted: string[]) => boolean): Promise<HistoryTurn[] | undefined> {
     const where = whereFor(m, q.threadId)
-    if (!unchanged()) {
-      await post(this.client, m.channel_id, CHANGED_TEXT, undefined, where)
-      return undefined
-    }
-    const messageIds = [m.id]
     const answerId = newAnswerId()
     const components = result.kind === 'answer' ? this.answers.buttons(answerId, false, 0, !q.withFile) : undefined
-    messageIds.push(...(await post(this.client, m.channel_id, result.text, components, where)))
-    if (result.kind !== 'answer' || !unchanged()) return undefined
+    const sent: string[] = []
+    if (!(await post(this.client, m.channel_id, result.text, components, where, sent, () => unchanged(sent)))) {
+      if (!this.forgetter.wasDeleted(m.id, q.threadId, ...sent)) await post(this.client, m.channel_id, CHANGED_TEXT, undefined, where)
+      return undefined
+    }
+    if (result.kind !== 'answer' || !unchanged(sent)) return undefined
+    const messageIds = [m.id, ...sent]
     this.answers.remember(answerId, result, { ...q, messageIds, askerId: m.user_id, channelId: m.channel_id, ephemeral: false, regenerations: 0 })
     return [...q.history, { role: 'user', text: q.question, messageIds }, { role: 'assistant', text: result.text, messageIds }]
   }

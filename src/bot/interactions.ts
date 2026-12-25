@@ -169,14 +169,15 @@ export class Interactions {
         askerName: i.user.display_name,
         admitted: true,
       })
-      if (!unchanged()) return this.withdrawn(i, 'followup')
       const regenerations = rec.regenerations + 1
       const newId = newAnswerId()
       const components = result.kind === 'answer' ? this.c.answers.buttons(newId, false, regenerations) : undefined
-      const sent = await post(this.c.client, rec.channelId, result.text, components, { parent_id: threadId })
+      const sent: string[] = []
+      if (!(await post(this.c.client, rec.channelId, result.text, components, { parent_id: threadId }, sent, () => unchanged(sent)))) return this.withdrawn(i, 'followup', sent)
+      const keep = unchanged(sent)
       rec.messageIds.push(...sent)
       if (result.kind !== 'answer') return
-      if (unchanged()) {
+      if (keep) {
         this.c.answers.remember(newId, result, { ...rec, ephemeral: false, regenerations })
         this.replaceInThread(threadId, rec.answer, result.text)
       }
@@ -185,8 +186,10 @@ export class Interactions {
   }
 
   /** Something the answer builds on was deleted or edited meanwhile, and the
-   * answer may repeat it: it is not posted, and who asked is told. */
-  private async withdrawn(i: Interaction, first: InteractionQuestion['first']): Promise<void> {
+   * answer may repeat it: it is not posted, and who asked is told. Nobody is
+   * told when a part of the answer itself was deleted. */
+  private async withdrawn(i: Interaction, first: InteractionQuestion['first'], sent: string[]): Promise<void> {
+    if (this.c.forgetter.wasDeleted(...sent)) return
     const data = { content: CHANGED_TEXT, allowed_mentions: NO_PINGS }
     if (first === 'edit') await i.editReply(data)
     else await i.followUp({ ...data, ephemeral: true })
@@ -220,20 +223,24 @@ export class Interactions {
       askerName: i.user.display_name || i.user.username,
       admitted: true,
     })
-    if (!unchanged()) return this.withdrawn(i, q.first)
     const answerId = newAnswerId()
     const parts = splitMessage(result.text)
+    const sent: string[] = []
     for (const [n, content] of parts.entries()) {
+      const first = n === 0 ? q.first : 'followup'
+      if (!unchanged(sent)) return this.withdrawn(i, first, sent)
       const last = n === parts.length - 1
       const components = last && result.kind === 'answer' ? this.c.answers.buttons(answerId, true, q.regenerations) : undefined
       const data = { content, allowed_mentions: NO_PINGS, ...(components ? { components } : {}) }
       // The first part replaces the deferred reply, which already knows
       // whether it is private; follow-ups say it themselves.
-      const sent = n === 0 && q.first === 'edit' ? await i.editReply(data) : await i.followUp({ ...data, ephemeral: q.ephemeral })
-      if (sent) messageIds.push(sent.id)
+      const message = first === 'edit' ? await i.editReply(data) : await i.followUp({ ...data, ephemeral: q.ephemeral })
+      if (message) sent.push(message.id)
     }
+    const keep = unchanged(sent)
+    messageIds.push(...sent)
     if (result.kind !== 'answer') return
-    if (unchanged()) {
+    if (keep) {
       this.c.answers.remember(answerId, result, {
         messageIds,
         question: q.question,

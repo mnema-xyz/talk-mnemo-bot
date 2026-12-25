@@ -71,11 +71,13 @@ export class Forgetter {
   }
 
   /** Call before an answer is written; the result says afterwards whether
-   * everything it is based on is still as it was, so that it may be kept. */
-  watch(threadId: string | undefined, messageIds: string[]): () => boolean {
+   * everything it is based on is still as it was, so that it may be posted
+   * and kept, and that none of its parts posted so far was deleted: that can
+   * be announced before the post returns the part's id. */
+  watch(threadId: string | undefined, messageIds: string[]): (posted?: string[]) => boolean {
     const before = threadId ? this.threads.get(threadId) : undefined
     const marks = messageIds.map((id) => this.changed.get(id))
-    return () => !this.wasDeleted(threadId) && messageIds.every((id, n) => this.changed.get(id) === marks[n]) && (!threadId || this.threads.get(threadId) === before)
+    return (posted = []) => !this.wasDeleted(threadId, ...posted) && messageIds.every((id, n) => this.changed.get(id) === marks[n]) && (!threadId || this.threads.get(threadId) === before)
   }
 
   /** Forgets the question and answer the message belongs to, or the whole

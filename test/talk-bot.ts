@@ -29,10 +29,11 @@ export type Hooks = Partial<Record<Route, (id: string, body: Call['body']) => un
 
 export function start(steps: Parameters<typeof fakeProvider>[0] = [], hooks: Hooks = {}, settings: Partial<BotSettings> = {}) {
   const calls: Call[] = []
+  let ids = 0
   const log = (route: Route) => async (...a: unknown[]) => {
     const body = a.at(-1) as Call['body']
     calls.push({ route, body })
-    const id = `sent${calls.length}`
+    const id = `sent${++ids}`
     await hooks[route]?.(id, body)
     return { id }
   }
