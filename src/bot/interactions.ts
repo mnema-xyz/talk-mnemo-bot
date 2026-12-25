@@ -7,7 +7,7 @@ import { boundHistory, type HistoryTurn, type LruMap } from '../engine/memory.ts
 import { splitMessage } from '../engine/split.ts'
 import type { Logger } from '../log.ts'
 import type { AnswerRecord, AnswerStore } from './answers.ts'
-import { NO_PINGS, post } from './chat.ts'
+import { CHANGED_TEXT, NO_PINGS, post } from './chat.ts'
 import type { Forgetter } from './forget.ts'
 import { customId, detailsText, parseCustomId } from './delivery.ts'
 import type { BotSettings } from './settings.ts'
@@ -169,13 +169,22 @@ export class Interactions {
         askerName: i.user.display_name,
         admitted: true,
       })
+      if (!unchanged()) return this.withdrawn(i, 'followup')
       if (result.kind === 'answer') await retire()
       const regenerations = rec.regenerations + 1
-      const newId = unchanged() ? this.c.answers.remember(result, { ...rec, ephemeral: false, regenerations }) : undefined
+      const newId = this.c.answers.remember(result, { ...rec, ephemeral: false, regenerations })
       const sent = await post(this.c.client, rec.channelId, result.text, newId ? this.c.answers.buttons(newId, false, regenerations) : undefined, { parent_id: threadId })
       rec.messageIds.push(...sent)
       if (result.kind === 'answer' && unchanged()) this.replaceInThread(threadId, rec.answer, result.text)
     })
+  }
+
+  /** Something the answer builds on was deleted or edited meanwhile, and the
+   * answer may repeat it: it is not posted, and who asked is told. */
+  private async withdrawn(i: Interaction, first: InteractionQuestion['first']): Promise<void> {
+    const data = { content: CHANGED_TEXT, allowed_mentions: NO_PINGS }
+    if (first === 'edit') await i.editReply(data)
+    else await i.followUp({ ...data, ephemeral: true })
   }
 
   private replaceInThread(threadId: string, oldText: string, newText: string): void {
@@ -206,8 +215,9 @@ export class Interactions {
       askerName: i.user.display_name || i.user.username,
       admitted: true,
     })
+    if (!unchanged()) return this.withdrawn(i, q.first)
     if (result.kind === 'answer') await onAnswered?.()
-    const answerId = !unchanged() ? undefined : this.c.answers.remember(result, {
+    const answerId = this.c.answers.remember(result, {
       messageIds,
       question: q.question,
       history: q.history,

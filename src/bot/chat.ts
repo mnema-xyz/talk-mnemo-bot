@@ -9,6 +9,10 @@ export const NO_PINGS: AllowedMentions = { parse: [] }
 
 const THINKING = '👀'
 
+/** Instead of an answer that may repeat words deleted or edited away while it
+ * was written. */
+export const CHANGED_TEXT = 'The question, or something it builds on, was deleted or changed while I was answering, so I did not post the answer. Ask me again.'
+
 /** A reply in a thread, or a reply to a message. */
 export type Where = { parent_id: string } | { message_reference: { message_id: string } }
 

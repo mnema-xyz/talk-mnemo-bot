@@ -61,14 +61,16 @@ export function start(steps: Parameters<typeof fakeProvider>[0] = [], hooks: Hoo
     const deferral = calls.find((c) => c.route === 'callback' && c.body.type === 5)
     return deferral && deferral.body.data?.flags === EPHEMERAL
   }
+  /** An event in the middle of something else: nothing waits for it. */
+  const fire = (event: string, data: object) => void events.emit(event, data)
   const emit = async (event: string, data: object) => {
-    events.emit(event, data)
+    fire(event, data)
     await wait()
   }
   events.emit('ready', { user: { id: 'bot', username: 'mnemo', handle: 'mnemo' }, session_id: 's' })
   /** What the provider got with the last question. */
   const lastRequest = () => JSON.stringify(provider.requests.at(-1))
-  return { bot, calls, send, emit, provider, answeredPrivately, lastRequest }
+  return { bot, calls, send, emit, fire, provider, answeredPrivately, lastRequest }
 }
 
 export const ask = (isPrivate: boolean) => ({ type: 2, data: { id: 'x', name: 'ask', options: [{ name: 'question', type: 3, value: 'Q' }, { name: 'private', type: 5, value: isPrivate }] } })

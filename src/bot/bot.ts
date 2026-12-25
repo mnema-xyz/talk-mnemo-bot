@@ -4,15 +4,15 @@
 // This file wires the events and owns the mention and attachment path;
 // interactions.ts has /ask, /details and the answer buttons.
 import { ActivityType, RestError, type Attachment, type Client, type Interaction, type Message } from '@mnema-xyz/bot-sdk'
-import type { Engine } from '../engine/engine.ts'
+import type { AskResult, Engine } from '../engine/engine.ts'
 import { OncePerWindow } from '../engine/limits.ts'
 import { boundHistory, LruMap, type HistoryTurn } from '../engine/memory.ts'
 import type { Logger } from '../log.ts'
 import type { MediaAttachment } from '../providers/types.ts'
-import { AnswerStore } from './answers.ts'
+import { AnswerStore, type AnswerRecord } from './answers.ts'
 import { attachmentRefusal, convertFile, downloadFile, type ReaderDeps } from './attachment-reader.ts'
 import { classifyAttachment, type AttachmentClassification } from './attachments.ts'
-import { NO_PINGS, post, react, Serial, stripMention, whereFor, type Where } from './chat.ts'
+import { CHANGED_TEXT, NO_PINGS, post, react, Serial, stripMention, whereFor, type Where } from './chat.ts'
 import { commandsFor } from './commands.ts'
 import { Consents, type FoundAttachment } from './consent.ts'
 import { Forgetter } from './forget.ts'
@@ -35,6 +35,9 @@ interface WithFile {
   question: string
   attachments?: MediaAttachment[] | undefined
 }
+
+/** What an answer to a message was asked with. */
+type Asked = Pick<AnswerRecord, 'question' | 'history' | 'threadId' | 'withFile'>
 
 export class MnemoBot {
   private selfId = ''
@@ -266,9 +269,9 @@ export class MnemoBot {
 
   /** Answers a question. With a file, the provider gets the question with the
    * file once; the thread and the answer's record keep only the question. A
-   * question deleted meanwhile is not asked; if it, or the conversation it
-   * builds on, is deleted or edited while the answer is written, the answer
-   * is posted but not kept. */
+   * question deleted meanwhile is not asked, or gets no answer; if it was
+   * edited, or the conversation it builds on changed while the answer was
+   * written, the asker is told instead: the answer may repeat what is gone. */
   private async sendAnswer(m: Message, threadId: string | undefined, question: string, file?: WithFile): Promise<void> {
     // With the first message of its thread, Talk removed this one as well.
     if (this.forgetter.wasDeleted(m.id, threadId)) return
@@ -278,26 +281,37 @@ export class MnemoBot {
     const follow = threadId !== undefined && (threadId === m.id || known !== undefined)
     await react(this.client, m, true)
     try {
+      if (this.forgetter.wasDeleted(m.id, threadId)) return
       const askerName = m.display_name || m.username
       const asked = file?.question ?? question
       const result = await this.engine.ask({ question: asked, history, userId: m.user_id, channelId: m.channel_id, askerName, attachments: file?.attachments, admitted: true })
-      const messageIds = [m.id]
-      const record = { question, history, messageIds, askerId: m.user_id, channelId: m.channel_id, threadId, ephemeral: false, regenerations: 0, withFile: file !== undefined }
-      const answerId = unchanged() ? this.answers.remember(result, record) : undefined
-      const components = answerId ? this.answers.buttons(answerId, false, 0, !file) : undefined
-      messageIds.push(...(await post(this.client, m.channel_id, result.text, components, whereFor(m, threadId))))
-      if (follow && result.kind === 'answer') {
-        const turns: HistoryTurn[] = [...history, { role: 'user', text: question, messageIds }, { role: 'assistant', text: result.text, messageIds }]
-        this.keep(threadId, unchanged() ? turns : undefined)
-      }
+      const turns = await this.postAnswer(m, { question, history, threadId, withFile: file !== undefined }, result, unchanged)
+      if (follow && result.kind === 'answer') this.keep(threadId, unchanged() ? turns : undefined)
     } finally {
       await react(this.client, m, false)
     }
   }
 
+  /** Posts the answer with its buttons and returns the conversation with it,
+   * or undefined when what it builds on is gone or changed. */
+  private async postAnswer(m: Message, q: Asked, result: AskResult, unchanged: () => boolean): Promise<HistoryTurn[] | undefined> {
+    if (this.forgetter.wasDeleted(m.id, q.threadId)) return undefined
+    const where = whereFor(m, q.threadId)
+    if (!unchanged()) {
+      await post(this.client, m.channel_id, CHANGED_TEXT, undefined, where)
+      return undefined
+    }
+    const messageIds = [m.id]
+    const answerId = this.answers.remember(result, { ...q, messageIds, askerId: m.user_id, channelId: m.channel_id, ephemeral: false, regenerations: 0 })
+    const components = answerId ? this.answers.buttons(answerId, false, 0, !q.withFile) : undefined
+    messageIds.push(...(await post(this.client, m.channel_id, result.text, components, where)))
+    return [...q.history, { role: 'user', text: q.question, messageIds }, { role: 'assistant', text: result.text, messageIds }]
+  }
+
   /** The thread's new memory; without one it keeps what is left of the old,
-   * and Mnemo stays in the thread. */
+   * and Mnemo stays in the thread. A deleted thread stays forgotten. */
   private keep(threadId: string, turns: HistoryTurn[] | undefined): void {
+    if (this.forgetter.wasDeleted(threadId)) return
     this.threads.set(threadId, turns ? boundHistory(turns, this.s.thread) : (this.threads.get(threadId) ?? []))
   }
 

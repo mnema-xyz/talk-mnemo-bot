@@ -486,7 +486,9 @@ thread is forgotten and Mnemo stops answering there without a mention) and what 
 2000 answers). A restart forgets them. When a message is deleted or edited
 while Mnemo is connected, Mnemo forgets that question and its answer, or the
 whole thread if it cannot tell which one it was or if it was the thread's first
-message; what the provider already received stays there. On disk there is only the day's token
+message. An answer that is still being written then is not posted: it could
+repeat what was deleted. After an edit, or when an earlier message it builds on
+went, Mnemo says so and asks for the question again. What the provider already received stays there. On disk there is only the day's token
 count (`budget.json` in `MNEMO_DATA_DIR`), without any content.
 
 **Logs** hold events, counts, model and tool names, and attachment sizes and MIME
