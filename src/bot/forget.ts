@@ -43,6 +43,7 @@ export class Forgetter {
     this.changed.set(e.id, { deleted: true })
     this.consents.messageDeleted(e.id)
     this.forget(e.id, e.parent_id ?? e.id)
+    this.forgetFile(e.id)
     if (e.parent_id) return
     // Its replies went with it, and only this message is announced.
     this.threads.delete(e.id)
@@ -73,11 +74,20 @@ export class Forgetter {
   /** Call before an answer is written; the result says afterwards whether
    * everything it is based on is still as it was, so that it may be posted
    * and kept, and that none of its parts posted so far was deleted: that can
-   * be announced before the post returns the part's id. */
-  watch(threadId: string | undefined, messageIds: string[]): (posted?: string[]) => boolean {
+   * be announced before the post returns the part's id. `fileMessageId` is
+   * the message with the file; other words beside the file do not matter. */
+  watch(threadId: string | undefined, messageIds: string[], fileMessageId?: string): (posted?: string[]) => boolean {
     const before = threadId ? this.threads.get(threadId) : undefined
     const marks = messageIds.map((id) => this.changed.get(id))
-    return (posted = []) => !this.wasDeleted(threadId, ...posted) && messageIds.every((id, n) => this.changed.get(id) === marks[n]) && (!threadId || this.threads.get(threadId) === before)
+    return (posted = []) => !this.wasDeleted(threadId, fileMessageId, ...posted) && messageIds.every((id, n) => this.changed.get(id) === marks[n]) && (!threadId || this.threads.get(threadId) === before)
+  }
+
+  /** Forgets what was said about the file on a deleted message, in whichever
+   * thread that was. */
+  private forgetFile(messageId: string): void {
+    const about = (t: HistoryTurn) => t.fileMessageId === messageId
+    for (const [threadId, turns] of this.threads.entries()) if (turns.some(about)) this.threads.replace(threadId, turns.filter((t) => !about(t)))
+    this.answers.forget((r) => r.fileMessageId === messageId || r.history.some(about))
   }
 
   /** Forgets the question and answer the message belongs to, or the whole

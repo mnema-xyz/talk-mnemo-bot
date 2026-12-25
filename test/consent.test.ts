@@ -38,7 +38,7 @@ describe('consent prompt: whose file and which', () => {
 
   it('keeps a file name to one short line without code marks', () => {
     const long = `${'x'.repeat(100)}\n\`.txt`
-    const text = consentSubject({ attachment: { ...file('a', long), url: '', original_filename: long, is_deleted: false }, ownerId: 'u2', ownerName: 'Bob', total: 1 }, 'u1')
+    const text = consentSubject({ attachment: { ...file('a', long), url: '', original_filename: long, is_deleted: false }, messageId: 'm0', ownerId: 'u2', ownerName: 'Bob', total: 1 }, 'u1')
     assert.doesNotMatch(text, /\n/)
     assert.equal(text.split('`').length, 3, 'only the two marks around the name')
     assert.ok(text.length < 140)
@@ -47,7 +47,7 @@ describe('consent prompt: whose file and which', () => {
 
 describe('consent prompt: names as text', () => {
   const subject = (ownerName: string) =>
-    consentSubject({ attachment: { ...file('a', 'r.txt'), url: '', original_filename: 'r.txt', is_deleted: false }, ownerId: 'u2', ownerName, total: 1 }, 'u1')
+    consentSubject({ attachment: { ...file('a', 'r.txt'), url: '', original_filename: 'r.txt', is_deleted: false }, messageId: 'm0', ownerId: 'u2', ownerName, total: 1 }, 'u1')
 
   it('escapes Markdown in the name of whoever posted the file', () => {
     const text = subject('[x](https://e.example) **b**')
@@ -86,7 +86,7 @@ const unescaped = (s: string) => s.replace(/\\([^0-9A-Za-z\s])/g, '$1')
 
 describe('consent prompt: names and Talk\'s text rules', () => {
   const subject = (ownerName: string) =>
-    consentSubject({ attachment: { ...file('a', 'r.txt'), url: '', original_filename: 'r.txt', is_deleted: false }, ownerId: 'u2', ownerName, total: 1 }, 'u1')
+    consentSubject({ attachment: { ...file('a', 'r.txt'), url: '', original_filename: 'r.txt', is_deleted: false }, messageId: 'm0', ownerId: 'u2', ownerName, total: 1 }, 'u1')
 
   for (const name of ['@all', 'hi @alice', '(@moderators)', '<:wave:0b6c3c2e-1f3a-4d5e-8f90-123456789abc>', '[[Secret page]]']) {
     it(`a name like ${name} becomes no mention, emoji or link`, () => {

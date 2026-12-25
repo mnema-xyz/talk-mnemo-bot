@@ -10,7 +10,7 @@ import { boundHistory, LruMap, type HistoryTurn } from '../engine/memory.ts'
 import type { Logger } from '../log.ts'
 import type { MediaAttachment } from '../providers/types.ts'
 import { AnswerStore, newAnswerId, type AnswerRecord } from './answers.ts'
-import { attachmentRefusal, convertFile, downloadFile, type ReaderDeps } from './attachment-reader.ts'
+import { attachmentRefusal, convertFile, downloadFile, FILE_GONE, type ReaderDeps } from './attachment-reader.ts'
 import { classifyAttachment, type AttachmentClassification } from './attachments.ts'
 import { CHANGED_TEXT, NO_PINGS, post, react, Serial, stripMention, whereFor, type Where } from './chat.ts'
 import { commandsFor } from './commands.ts'
@@ -27,17 +27,18 @@ const attachmentsOf = (m: Message) => (m as { attachments?: Attachment[] }).atta
 function foundOn(m: Message): FoundAttachment | undefined {
   const all = attachmentsOf(m)
   const attachment = all[0]
-  return attachment ? { attachment, ownerId: m.user_id, ownerName: m.display_name || m.username || 'someone', total: all.length } : undefined
+  return attachment ? { attachment, messageId: m.id, ownerId: m.user_id, ownerName: m.display_name || m.username || 'someone', total: all.length } : undefined
 }
 
 /** What the provider gets for a question about a file, once. */
 interface WithFile {
   question: string
   attachments?: MediaAttachment[] | undefined
+  messageId: string
 }
 
 /** What an answer to a message was asked with. */
-type Asked = Pick<AnswerRecord, 'question' | 'history' | 'threadId' | 'withFile'>
+type Asked = Pick<AnswerRecord, 'question' | 'history' | 'threadId' | 'fileMessageId'>
 
 export class MnemoBot {
   private selfId = ''
@@ -171,6 +172,7 @@ export class MnemoBot {
     const threadId = m.parent_id ?? (this.s.replyInThread ? m.id : undefined)
     const where = whereFor(m, threadId)
     const found = await this.findAttachment(m)
+    if (this.forgetter.wasDeleted(m.id, threadId)) return
     if (found) return this.onAttachment(m, threadId, where, found)
     if (await this.refusedInChannel(m, where)) return
     await this.serial(threadId ?? m.id, () => this.sendAnswer(m, threadId, this.stripMention(m.content)))
@@ -188,8 +190,14 @@ export class MnemoBot {
       await post(this.client, m.channel_id, refusal, undefined, where)
       return
     }
-    if (this.s.attachments?.askConsent ?? true) return this.consents.ask(m, threadId, where, found, classification)
-    await this.serial(threadId ?? m.id, () => this.answerWithAttachment(m, threadId, attachment, classification))
+    if (this.s.attachments?.askConsent ?? true) return this.askConsent(m, threadId, where, found, classification)
+    await this.serial(threadId ?? m.id, () => this.answerWithAttachment(m, threadId, found, classification))
+  }
+
+  private async askConsent(m: Message, threadId: string | undefined, where: Where, found: FoundAttachment, classification: AttachmentClassification): Promise<void> {
+    const promptId = await this.consents.ask(m, threadId, where, found, classification)
+    // Deleted while the prompt was being posted.
+    for (const id of [m.id, threadId, found.messageId, promptId]) if (id && this.forgetter.wasDeleted(id)) this.consents.messageDeleted(id)
   }
 
   /** Limits are checked before queueing, so a flood neither queues up nor
@@ -219,7 +227,7 @@ export class MnemoBot {
   private async onConsent(i: Interaction, kind: 'consent_yes' | 'consent_no', consentId: string): Promise<void> {
     const consent = this.consents.get(consentId)
     if (!consent || this.forgetter.wasDeleted(consent.message.id)) {
-      await i.reply({ content: 'This question is too old for that now. Ask me again.', ephemeral: true, allowed_mentions: NO_PINGS })
+      await i.reply({ content: 'This question is too old for that now, or it was deleted. Ask me again.', ephemeral: true, allowed_mentions: NO_PINGS })
       return
     }
     if (i.user.id !== consent.askerId) {
@@ -242,20 +250,23 @@ export class MnemoBot {
       return
     }
     this.consents.drop(consentId, consent)
-    const { message, threadId, attachment, classification } = consent
+    const { message, threadId, found, classification } = consent
     await this.forgetter.whileOpen(message, async () => {
       await i.deferUpdate()
       await i.editReply({ components: [] }).catch(() => undefined)
-      await this.serial(threadId ?? message.id, () => this.answerWithAttachment(message, threadId, attachment, classification))
+      await this.serial(threadId ?? message.id, () => this.answerWithAttachment(message, threadId, found, classification))
     })
   }
 
-  private async answerWithAttachment(m: Message, threadId: string | undefined, attachment: Attachment, classification: AttachmentClassification): Promise<void> {
+  private async answerWithAttachment(m: Message, threadId: string | undefined, found: FoundAttachment, classification: AttachmentClassification): Promise<void> {
     const where = whereFor(m, threadId)
     const deps: ReaderDeps = { client: this.client, log: this.log, providerName: this.engine.providerName, maxBytes: maxAttachmentBytes(this.s) }
+    if (this.forgetter.wasDeleted(m.id, threadId)) return
     await react(this.client, m, true)
-    const file = await downloadFile(deps, attachment).finally(() => react(this.client, m, false))
-    const read = typeof file === 'string' ? file : await convertFile(deps, attachment, classification, file)
+    const file = await downloadFile(deps, found.attachment).finally(() => react(this.client, m, false))
+    const converted = typeof file === 'string' ? file : await convertFile(deps, found.attachment, classification, file)
+    if (this.forgetter.wasDeleted(m.id, threadId)) return
+    const read = this.forgetter.wasDeleted(found.messageId) ? FILE_GONE : converted
     if (typeof read === 'string') {
       await post(this.client, m.channel_id, read, undefined, where)
       return
@@ -264,7 +275,7 @@ export class MnemoBot {
 
     const question = this.stripMention(m.content) || (classification.type === 'image' ? 'Describe this image.' : 'Describe this file.')
     const withFile = read.textPrefix ? `${read.textPrefix}\n\n${question}` : question
-    await this.sendAnswer(m, threadId, question, { question: withFile, attachments: read.attachments })
+    await this.sendAnswer(m, threadId, question, { question: withFile, attachments: read.attachments, messageId: found.messageId })
   }
 
   /** Answers a question. With a file, the provider gets the question with the
@@ -276,7 +287,7 @@ export class MnemoBot {
     // With the first message of its thread, Talk removed this one as well.
     if (this.forgetter.wasDeleted(m.id, threadId)) return
     const known = threadId ? this.threads.get(threadId) : undefined
-    const unchanged = this.forgetter.watch(threadId, [m.id])
+    const unchanged = this.forgetter.watch(threadId, [m.id], file?.messageId)
     const history = known ?? []
     const follow = threadId !== undefined && (threadId === m.id || known !== undefined)
     await react(this.client, m, true)
@@ -285,7 +296,7 @@ export class MnemoBot {
       const askerName = m.display_name || m.username
       const asked = file?.question ?? question
       const result = await this.engine.ask({ question: asked, history, userId: m.user_id, channelId: m.channel_id, askerName, attachments: file?.attachments, admitted: true })
-      const turns = await this.postAnswer(m, { question, history, threadId, withFile: file !== undefined }, result, unchanged)
+      const turns = await this.postAnswer(m, { question, history, threadId, fileMessageId: file?.messageId }, result, unchanged)
       if (follow && result.kind === 'answer') this.keep(threadId, turns)
     } finally {
       await react(this.client, m, false)
@@ -297,7 +308,7 @@ export class MnemoBot {
   private async postAnswer(m: Message, q: Asked, result: AskResult, unchanged: (posted: string[]) => boolean): Promise<HistoryTurn[] | undefined> {
     const where = whereFor(m, q.threadId)
     const answerId = newAnswerId()
-    const components = result.kind === 'answer' ? this.answers.buttons(answerId, false, 0, !q.withFile) : undefined
+    const components = result.kind === 'answer' ? this.answers.buttons(answerId, false, 0, q.fileMessageId === undefined) : undefined
     const sent: string[] = []
     if (!(await post(this.client, m.channel_id, result.text, components, where, sent, () => unchanged(sent)))) {
       if (!this.forgetter.wasDeleted(m.id, q.threadId, ...sent)) await post(this.client, m.channel_id, CHANGED_TEXT, undefined, where)
@@ -306,7 +317,8 @@ export class MnemoBot {
     if (result.kind !== 'answer' || !unchanged(sent)) return undefined
     const messageIds = [m.id, ...sent]
     this.answers.remember(answerId, result, { ...q, messageIds, askerId: m.user_id, channelId: m.channel_id, ephemeral: false, regenerations: 0 })
-    return [...q.history, { role: 'user', text: q.question, messageIds }, { role: 'assistant', text: result.text, messageIds }]
+    const from = { messageIds, fileMessageId: q.fileMessageId }
+    return [...q.history, { role: 'user', text: q.question, ...from }, { role: 'assistant', text: result.text, ...from }]
   }
 
   /** The thread's new memory; without one it keeps what is left of the old,

@@ -17,12 +17,15 @@ export const wait = async () => {
   for (let n = 0; n < 50; n++) await new Promise((r) => setImmediate(r))
 }
 
+/** The file on a message, and on every message the server is asked for. */
+export const FILE = { id: 'a1', filename: 'a.txt', mime_type: 'text/plain', size_bytes: 5 }
+
 export interface Call {
   route: string
   body: { type?: number; data?: { flags?: number }; content?: string }
 }
 
-type Route = 'callback' | 'edit' | 'followup' | 'message' | 'editMessage' | 'download'
+type Route = 'getMessage' | 'callback' | 'edit' | 'followup' | 'message' | 'editMessage' | 'download'
 /** Runs before the server's answer to a request comes back, with the id that
  * answer has; it may throw instead. */
 export type Hooks = Partial<Record<Route, (id: string, body: Call['body']) => unknown>>
@@ -38,7 +41,10 @@ export function start(steps: Parameters<typeof fakeProvider>[0] = [], hooks: Hoo
     return { id }
   }
   const nothing = () => Promise.resolve()
-  const rest = { createInteractionResponse: log('callback'), editOriginalResponse: log('edit'), createFollowup: log('followup'), createMessage: log('message'), editMessage: log('editMessage'), addReaction: nothing, removeReaction: nothing, downloadAttachment: async (id: string) => {
+  const rest = { createInteractionResponse: log('callback'), editOriginalResponse: log('edit'), createFollowup: log('followup'), createMessage: log('message'), editMessage: log('editMessage'), getMessage: async (_c: string, id: string) => {
+    await hooks.getMessage?.(id, {})
+    return { ...message(id, 'look', { parent_id: undefined, user_id: 'bob', username: 'bob', display_name: 'Bob' }), attachments: [FILE] }
+  }, addReaction: nothing, removeReaction: nothing, downloadAttachment: async (id: string) => {
     await hooks.download?.(id, {})
     return { contentType: 'text/plain', size: 5, filename: 'a.txt', stream: makeStream([Buffer.from('hello')]) }
   } }

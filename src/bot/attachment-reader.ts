@@ -53,6 +53,13 @@ export function fenced(text: string): string {
   return `${fence}\n${text}\n${fence}`
 }
 
+/** The file is not there (any more), or not for Mnemo: Talk does not say which. */
+export const FILE_GONE = 'I could not find that file. It may have been deleted, or I may not have access to it.'
+
+/** Before 3.3 Talk had no route for a bot to read a file, and answered with
+ * these words; a missing file is "media not found". */
+const isRouteMissing = (err: NotFoundError): boolean => err.message === '404: Not Found'
+
 export interface ReaderDeps {
   client: Client
   log: Logger
@@ -68,7 +75,7 @@ export async function downloadFile(d: ReaderDeps, attachment: Attachment): Promi
     const buffer = await readStreamWithCap(downloaded.stream, d.maxBytes)
     return { buffer, contentType: downloaded.contentType || attachment.content_type || attachment.mime_type }
   } catch (err) {
-    if (err instanceof NotFoundError) return 'Reading attachments requires Talk 3.3 or newer.'
+    if (err instanceof NotFoundError) return isRouteMissing(err) ? 'Reading attachments requires Talk 3.3 or newer.' : FILE_GONE
     if (err instanceof MaxBytesExceededError) return `This file is too large; I can only read attachments up to ${sizeText(d.maxBytes)}.`
     d.log.warn('attachment_download_failed', { error: err })
     return 'Sorry, I could not download the attachment. Try again in a moment.'

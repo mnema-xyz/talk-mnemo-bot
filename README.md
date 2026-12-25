@@ -216,7 +216,9 @@ the message it replies to:
   message the question replies to). Mnemo reads one file per question, the first
   attachment of that message, and the prompt says so when there are more. Only
   the member who asked can answer. After 10 minutes the question expires: the
-  buttons go and the prompt says it expired, so the asker knows to ask again. If
+  buttons go and the prompt says it expired, so the asker knows to ask again. When
+  the question or the message with the file is deleted, the prompt closes at
+  once, no longer names the file, and nothing is read. If
   using a local model (`attachments.local: true` / `MNEMO_ATTACHMENTS_LOCAL=true`),
   the prompt states that the file stays on this server and will be processed by
   the local model. Consent can be disabled with `MNEMO_ATTACHMENTS_ASK_CONSENT=false`.
@@ -249,7 +251,8 @@ the message it replies to:
   the thread memory and the answer's record keep the bare question and Mnemo's
   text answer. Later questions in the thread do not send the file again (asking
   about it again needs a new consent), and an answer about a file has no
-  Regenerate.
+  Regenerate. When the message with the file is deleted, Mnemo forgets the
+  answer about it, also when somebody else posted the file.
 
 Mnemo ignores other bots and its own messages, never reads a channel's
 history, and only answers in the channels it was given (narrow them further
