@@ -26,9 +26,9 @@
     "add-link": "node scripts/add-link.ts"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "1.22.0",
+    "@anthropic-ai/sdk": "1.23.0",
     "@mnema-xyz/bot-sdk": "3.8.0",
-    "openai": "7.77.0",
+    "openai": "7.80.0",
     "sharp": "0.35.6",
     "zod": "4.6.7"
   },
